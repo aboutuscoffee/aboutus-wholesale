@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { fetchBeans, fetchCustomers, fetchOrders, fetchResetRequests, fetchStoreCards, toBean } from './lib/db';
+import { fetchBeans, fetchCustomers, fetchOrders, fetchResetRequests, fetchStoreCards, setFeatured, toBean } from './lib/db';
 import { makeT, optionsFor, yen } from './i18n';
 import { ORDER_EMAIL } from './config';
 import BeanCard from './components/BeanCard';
@@ -13,7 +13,7 @@ import AuthModal from './components/AuthModal';
 import AccountPanel from './components/AccountPanel';
 import SetPasswordModal from './components/SetPasswordModal';
 import { useAccount } from './lib/useAccount';
-import { RANK_ORDER } from './components/Badges';
+import { LabelBadges, RANK_ORDER } from './components/Badges';
 
 const BASE = import.meta.env.BASE_URL;
 const NEW_BEAN = '__new';
@@ -189,13 +189,21 @@ export default function App() {
     return [...map.values()];
   }, [filtered, sort]);
 
-  const pickups = useMemo(() => {
-    const featured = beans.filter((b) => media[b.key]?.featured && !b.stock.soldOut);
-    if (featured.length) return featured;
-    return beans
-      .filter((b) => !b.stock.soldOut && (['Compe Lot', 'Top of Top'].includes(b.rank) || b.labels.includes('newArrival')))
-      .slice(0, 8);
-  }, [beans, media]);
+  // Pick Up はお店が選んだ豆だけ（自動では選ばない）。SOLD OUT になったものは外す
+  const pickups = useMemo(
+    () => beans.filter((b) => media[b.key]?.featured && !b.stock.soldOut),
+    [beans, media],
+  );
+
+  const togglePickup = async (key) => {
+    try {
+      const saved = await setFeatured(key, !media[key]?.featured);
+      setRows((prev) => prev.map((r) => (r.id === saved.id ? { ...r, ...saved } : r)));
+    } catch (e) {
+      setToast(e.message);
+      setTimeout(() => setToast(''), 3000);
+    }
+  };
 
   // infoCard: インフォメーションカードの要否（true / false）。未選択は undefined のまま、カートで選んでもらう
   const addToCart = useCallback((bean, option, qty = 1, infoCard) => {
@@ -306,9 +314,17 @@ export default function App() {
       {ready && (
         <>
           {/* Pick Up */}
+          {admin.ok && pickups.length === 0 && (
+            <section className="mx-auto max-w-7xl px-4 pt-14 sm:px-6">
+              <SectionTitle title={t.pickup} />
+              <p className="rounded-2xl border border-dashed border-rust/50 px-4 py-6 text-center text-sm text-rust">
+                Pick Up に表示する豆がまだありません。下の一覧の「☆ Pick Up」を押すと、ここに並びます（取引先には、選ぶまでこの欄は表示されません）。
+              </p>
+            </section>
+          )}
           {pickups.length > 0 && (
             <section className="mx-auto max-w-7xl px-4 pt-14 sm:px-6">
-              <SectionTitle title={t.pickup} sub={t.pickupSub} />
+              <SectionTitle title={t.pickup} />
               <div className="no-scrollbar -mx-4 flex snap-x gap-4 overflow-x-auto px-4 pb-2 sm:-mx-6 sm:px-6">
                 {pickups.map((b) => (
                   <button
@@ -319,6 +335,11 @@ export default function App() {
                   >
                     <BeanVisual bean={b} media={media[b.key]} className="aspect-[3/4] w-full transition duration-500 group-hover:scale-[1.03]" rounded="rounded-3xl" plain />
                     <div className="absolute inset-0 rounded-3xl bg-gradient-to-t from-ink/85 via-ink/20 to-transparent" />
+                    {b.labels.length > 0 && (
+                      <div className="absolute left-3 top-3 flex flex-wrap gap-1.5">
+                        <LabelBadges bean={b} t={t} compact />
+                      </div>
+                    )}
                     <div className="absolute inset-x-0 bottom-0 p-5 text-white">
                       <div className="text-[11px] tracking-[0.2em] opacity-80">{b.rank || 'BLEND'} · {b.country.toUpperCase()}</div>
                       <div className="mt-1 font-serif text-xl font-semibold leading-snug">{b.title}</div>
@@ -423,6 +444,7 @@ export default function App() {
                         onQuickAdd={() => quickAdd(b, 'wholesale')}
                         onAddSh400={() => quickAdd(b, 'sh400')}
                         onEdit={() => setEditKey(b.key)}
+                        onTogglePickup={() => togglePickup(b.key)}
                       />
                     ))}
                   </div>
@@ -440,6 +462,7 @@ export default function App() {
                       onQuickAdd={() => quickAdd(b, 'wholesale')}
                         onAddSh400={() => quickAdd(b, 'sh400')}
                       onEdit={() => setEditKey(b.key)}
+                        onTogglePickup={() => togglePickup(b.key)}
                     />
                   ))}
                 </div>

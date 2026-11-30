@@ -22,7 +22,7 @@ export function BeanRowHeader({ t }) {
   );
 }
 
-export default function BeanRow({ bean, media, t, onOpen, onQuickAdd, onAddSh400, admin, onEdit }) {
+export default function BeanRow({ bean, media, t, onOpen, onQuickAdd, onAddSh400, admin, onEdit, onTogglePickup }) {
   const soldOut = bean.stock.soldOut;
   const price = bean.wholesale;
   const origin = bean.isBlend ? 'Original Blend' : bean.country;
@@ -91,7 +91,12 @@ export default function BeanRow({ bean, media, t, onOpen, onQuickAdd, onAddSh400
             </button>
           )}
           {admin && (
-            <button type="button" onClick={onEdit} className="text-[11px] text-rust underline">編集</button>
+            <div className="flex items-center gap-2">
+              <button type="button" onClick={onTogglePickup} className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] ring-1 ${media?.featured ? 'bg-gold text-white ring-gold' : 'text-gold ring-gold/60'}`}>
+                {media?.featured ? '★ Pick Up' : '☆ Pick Up'}
+              </button>
+              <button type="button" onClick={onEdit} className="text-[11px] text-rust underline">編集</button>
+            </div>
           )}
         </div>
       </div>

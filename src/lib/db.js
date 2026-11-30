@@ -53,6 +53,13 @@ export async function saveBean(row) {
   return data;
 }
 
+// 管理者がワンタッチで Pick Up に入れる／外す
+export async function setFeatured(id, featured) {
+  const { data, error } = await supabase.from('ws_beans').update({ featured, updated_at: new Date().toISOString() }).eq('id', id).select(BEAN_COLUMNS).single();
+  if (error) throw new Error(error.message);
+  return data;
+}
+
 export async function deleteBean(id) {
   const { error } = await supabase.from('ws_beans').delete().eq('id', id);
   if (error) throw new Error(error.message);

@@ -52,7 +52,8 @@ export function InfoCardBadge({ t }) {
   );
 }
 
-export function LabelBadges({ bean, media, t, soldOut }) {
+// compact: Pick Up のカード用（インフォメーションカード・サンプルの表示を省く）
+export function LabelBadges({ bean, media, t, soldOut, compact = false }) {
   return (
     <>
       {soldOut && (
@@ -64,8 +65,8 @@ export function LabelBadges({ bean, media, t, soldOut }) {
           {t.labels[id]}
         </span>
       ))}
-      {bean.infoCard && <InfoCardBadge t={t} />}
-      {media?.sample_available && (
+      {!compact && bean.infoCard && <InfoCardBadge t={t} />}
+      {!compact && media?.sample_available && (
         <span className="rounded-full bg-white/90 px-2.5 py-0.5 text-[11px] font-medium text-ink ring-1 ring-cream-line">{t.sample}</span>
       )}
     </>

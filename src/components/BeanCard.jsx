@@ -4,7 +4,7 @@ import StrongHoldOption from './StrongHoldOption';
 import LockedPrice from './LockedPrice';
 import { yen } from '../i18n';
 
-export default function BeanCard({ bean, media, t, lang, onOpen, onQuickAdd, onAddSh400, admin, onEdit }) {
+export default function BeanCard({ bean, media, t, lang, onOpen, onQuickAdd, onAddSh400, admin, onEdit, onTogglePickup }) {
   const soldOut = bean.stock.soldOut;
   const price = bean.wholesale;
   const catchCopy = lang === 'en' ? media?.catch_en || media?.catch_ja : media?.catch_ja || media?.catch_en;
@@ -73,6 +73,11 @@ export default function BeanCard({ bean, media, t, lang, onOpen, onQuickAdd, onA
             </div>
           </div>
           <div className="flex flex-col items-end gap-2">
+            {admin && (
+              <button type="button" onClick={onTogglePickup} className={`rounded-full px-3 py-1 text-xs ring-1 ${media?.featured ? 'bg-gold text-white ring-gold' : 'text-gold ring-gold/60 hover:bg-gold/10'}`}>
+                {media?.featured ? '★ Pick Up' : '☆ Pick Up'}
+              </button>
+            )}
             {admin && (
               <button type="button" onClick={onEdit} className="rounded-full border border-rust px-3 py-1 text-xs text-rust hover:bg-rust hover:text-white">
                 編集
