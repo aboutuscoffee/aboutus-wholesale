@@ -1,4 +1,5 @@
 import BeanVisual from './BeanVisual';
+import { flavorGroup } from '../lib/flavorColors';
 import { RankBadge, LabelBadges } from './Badges';
 import StrongHoldOption from './StrongHoldOption';
 import LockedPrice from './LockedPrice';
@@ -62,7 +63,7 @@ export default function BeanRow({ bean, media, t, onOpen, onQuickAdd, onAddSh400
 
       <div className="mt-2 flex max-h-[22px] min-w-0 flex-wrap gap-1 overflow-hidden lg:mt-0 lg:max-h-[44px]">
         {bean.flavorNotes.slice(0, 5).map((f) => (
-          <span key={f} className="rounded-full bg-cream px-2 py-0.5 text-[11px] text-ink-soft">{f}</span>
+          <span key={f} title={flavorGroup(f).ja} className={`rounded-full px-2 py-0.5 text-[11px] ${flavorGroup(f).chip}`}>{f}</span>
         ))}
       </div>
 

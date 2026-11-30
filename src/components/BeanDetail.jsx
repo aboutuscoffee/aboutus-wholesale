@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { flavorGroup } from '../lib/flavorColors';
 import BeanVisual from './BeanVisual';
 import { RankBadge, LabelBadges } from './Badges';
 import { optionsFor, yen } from '../i18n';
@@ -90,7 +91,7 @@ export default function BeanDetail({ bean, media, t, lang, onClose, onAdd }) {
                 <div className="mb-2 text-[11px] uppercase tracking-wider text-ink-mute">{t.flavor}</div>
                 <div className="flex flex-wrap gap-2">
                   {bean.flavorNotes.map((f) => (
-                    <span key={f} className="rounded-full bg-white px-3 py-1.5 text-sm text-ink ring-1 ring-cream-line">{f}</span>
+                    <span key={f} title={flavorGroup(f).ja} className={`rounded-full px-3 py-1.5 text-sm ${flavorGroup(f).chip}`}>{f}</span>
                   ))}
                 </div>
               </div>
