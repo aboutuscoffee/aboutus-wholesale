@@ -26,7 +26,8 @@ export async function fetchStoreCards() {
     return [];
   }
   return (data ?? [])
-    .map((b) => ({ id: String(b.id), name: b.name.trim(), status: b.status, urls: parseCardUrls(b.card_image_url) }))
+    // 卸のページで使うのは豆カードの「画像1（1枚目）」だけ
+    .map((b) => ({ id: String(b.id), name: b.name.trim(), status: b.status, urls: parseCardUrls(b.card_image_url).slice(0, 1) }))
     .filter((b) => b.urls.length)
     .sort((a, b) => a.name.localeCompare(b.name));
 }
