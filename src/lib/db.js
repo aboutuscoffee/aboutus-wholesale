@@ -69,7 +69,8 @@ export async function deleteBean(id) {
 export async function uploadImage(id, file) {
   const ext = file.name.split('.').pop().toLowerCase();
   const path = `${id}-${Date.now()}.${ext}`;
-  const { error } = await supabase.storage.from('ws-images').upload(path, file, { upsert: true });
+  // ファイル名は毎回ちがうので上書き（upsert）は使わない
+  const { error } = await supabase.storage.from('ws-images').upload(path, file, { contentType: file.type || undefined });
   if (error) throw new Error(error.message);
   return supabase.storage.from('ws-images').getPublicUrl(path).data.publicUrl;
 }
