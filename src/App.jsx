@@ -41,6 +41,12 @@ function recommendScore(bean, media) {
 }
 
 export default function App() {
+  useEffect(() => {
+    if ('caches' in window) {
+      caches.keys().then(names => Promise.all(names.map(n => caches.delete(n))));
+    }
+  }, []);
+
   const [lang, setLang] = usePersisted('ws-lang', 'ja');
   const [cart, setCart] = usePersisted('ws-cart', []);
   const [view, setView] = usePersisted('ws-view', 'list');
