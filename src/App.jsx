@@ -339,7 +339,7 @@ export default function App() {
                     onClick={() => setOpenKey(b.key)}
                     className="group relative w-64 shrink-0 snap-start overflow-hidden rounded-3xl text-left sm:w-72"
                   >
-                    <BeanVisual bean={b} media={media[b.key]} className="aspect-[3/4] w-full transition duration-500 group-hover:scale-[1.03]" rounded="rounded-3xl" plain />
+                    <BeanVisual bean={b} media={media[b.key]} className="aspect-[5/7] w-full transition duration-500 group-hover:scale-[1.03]" rounded="rounded-3xl" plain />
                     <div className="absolute inset-0 rounded-3xl bg-gradient-to-t from-ink/85 via-ink/20 to-transparent" />
                     {b.labels.length > 0 && (
                       <div className="absolute left-3 top-3 flex flex-wrap gap-1.5">

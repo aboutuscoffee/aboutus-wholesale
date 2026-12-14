@@ -69,21 +69,21 @@ export default function BeanDetail({ bean, media, t, lang, onClose, onAdd }) {
           <div className="min-w-0 p-4 md:p-6">
             {images.length > 0 ? (
               <div>
-                <div className="aspect-square overflow-hidden rounded-2xl bg-cream-deep">
-                  <img src={images[photo]} alt={bean.title} className="h-full w-full object-contain" />
+                <div className="mx-auto aspect-[5/7] w-full max-w-sm overflow-hidden rounded-2xl bg-cream-deep">
+                  <img src={images[photo]} alt={bean.title} className="h-full w-full object-cover" />
                 </div>
                 {images.length > 1 && (
-                  <div className="mt-3 flex gap-2">
+                  <div className="mx-auto mt-3 flex max-w-sm gap-2">
                     {images.map((u, i) => (
-                      <button key={u} type="button" onClick={() => setPhoto(i)} className={`h-16 w-16 overflow-hidden rounded-xl ring-2 ${i === photo ? 'ring-ink' : 'ring-transparent'}`}>
-                        <img src={u} alt="" className="h-full w-full object-contain" />
+                      <button key={u} type="button" onClick={() => setPhoto(i)} className={`h-[67px] w-12 overflow-hidden rounded-lg ring-2 ${i === photo ? 'ring-ink' : 'ring-transparent'}`}>
+                        <img src={u} alt="" className="h-full w-full object-cover" />
                       </button>
                     ))}
                   </div>
                 )}
               </div>
             ) : (
-              <BeanVisual bean={bean} media={media} className="aspect-square w-full" />
+              <BeanVisual bean={bean} media={media} className="mx-auto aspect-[5/7] w-full max-w-sm" />
             )}
 
             {bean.flavorNotes.length > 0 && (

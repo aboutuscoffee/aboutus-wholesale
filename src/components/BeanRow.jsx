@@ -6,7 +6,7 @@ import LockedPrice from './LockedPrice';
 import { yen } from '../i18n';
 
 // 一覧性重視の1行表示。PCでは表形式、スマホでは2段の詰めた行になる
-export const ROW_GRID = 'lg:grid lg:grid-cols-[52px_minmax(0,2.2fr)_minmax(0,1.3fr)_minmax(0,1.6fr)_minmax(0,2fr)_72px_104px_92px] lg:items-center lg:gap-4';
+export const ROW_GRID = 'lg:grid lg:grid-cols-[40px_minmax(0,2.2fr)_minmax(0,1.3fr)_minmax(0,1.6fr)_minmax(0,2fr)_72px_104px_92px] lg:items-center lg:gap-4';
 
 export function BeanRowHeader({ t }) {
   return (
@@ -35,7 +35,7 @@ export default function BeanRow({ bean, media, t, onOpen, onQuickAdd, onAddSh400
     >
       <div className="flex gap-3 lg:contents">
         <button type="button" onClick={onOpen} className="shrink-0" aria-label={bean.title}>
-          <BeanVisual bean={bean} media={media} plain className="h-[52px] w-[52px]" rounded="rounded-xl" />
+          <BeanVisual bean={bean} media={media} plain className="h-[56px] w-[40px]" rounded="rounded-lg" />
         </button>
 
         <button type="button" onClick={onOpen} className="min-w-0 flex-1 text-left">

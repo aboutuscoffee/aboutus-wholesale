@@ -11,10 +11,9 @@ export default function BeanVisual({ bean, media, className = '', rounded = 'rou
   const url = (media?.display_images ?? media?.image_urls)?.[0];
   if (url) {
     return (
-      // 縦長のインフォカードも全体（色まで）見えるよう、全体表示＋同じ写真のぼかしを背景に敷く
-      <div className={`relative overflow-hidden bg-cream-deep ${rounded} ${className}`}>
-        <img src={url} alt="" aria-hidden="true" loading="lazy" className="absolute inset-0 h-full w-full scale-125 object-cover opacity-70 blur-2xl" />
-        <img src={url} alt={bean.title} loading="lazy" className="relative h-full w-full object-contain drop-shadow-md" />
+      // 写真枠はインフォメーションカードと同じ縦長（5:7）にそろえているので、枠いっぱいに表示する
+      <div className={`overflow-hidden bg-cream-deep ${rounded} ${className}`}>
+        <img src={url} alt={bean.title} loading="lazy" className="h-full w-full object-cover" />
       </div>
     );
   }
