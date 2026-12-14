@@ -42,27 +42,25 @@ function parseCardUrls(value) {
   }
 }
 
+// 豆の保存・削除は管理者専用の処理（ws_admin_save_bean / ws_admin_delete_bean）経由。
+// 価格の列を非公開にしているため、通常の書き込みでは権限エラーになる
 export async function saveBean(row) {
   // has_sh400 は価格から自動計算される列なので送らない
   const { updated_at, display_images, has_sh400, ...rest } = row;
-  const { data, error } = await supabase
-    .from('ws_beans')
-    .upsert({ ...rest, updated_at: new Date().toISOString() })
-    .select(BEAN_COLUMNS)
-    .single();
+  const { data, error } = await supabase.rpc('ws_admin_save_bean', { p: rest });
   if (error) throw new Error(error.message);
   return data;
 }
 
 // 管理者がワンタッチで Pick Up に入れる／外す
 export async function setFeatured(id, featured) {
-  const { data, error } = await supabase.from('ws_beans').update({ featured, updated_at: new Date().toISOString() }).eq('id', id).select(BEAN_COLUMNS).single();
+  const { data, error } = await supabase.rpc('ws_admin_save_bean', { p: { id, featured } });
   if (error) throw new Error(error.message);
   return data;
 }
 
 export async function deleteBean(id) {
-  const { error } = await supabase.from('ws_beans').delete().eq('id', id);
+  const { error } = await supabase.rpc('ws_admin_delete_bean', { p_id: id });
   if (error) throw new Error(error.message);
 }
 
