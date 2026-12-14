@@ -130,6 +130,12 @@ function CustomerDetail({ customer, beans, orders, t, onChange, onBack }) {
         </button>
       </div>
 
+      <label className="flex items-center gap-2 rounded-xl bg-white px-3 py-2.5 text-sm ring-1 ring-cream-line">
+        <input type="checkbox" checked={draft.reminder !== false} onChange={(e) => save({ reminder: e.target.checked })} />
+        週次の発注リマインドを送る
+        <span className="text-xs text-ink-mute">（日曜10時、その週まだ注文がないときだけ届きます）</span>
+      </label>
+
       <section className="grid gap-2.5 sm:grid-cols-2">
         <div className="text-xs text-ink-mute sm:col-span-2">メール: {draft.email}　登録日: {new Date(draft.created_at).toLocaleDateString('ja-JP')}</div>
         <input className={input} placeholder="店舗名・会社名" {...field('shop_name')} />
@@ -310,6 +316,7 @@ export default function AdminPanel({ t, beans, onClose, onPendingCount }) {
                         <span className="min-w-0 flex-1 truncate font-medium">{c.shop_name || '（店名未入力）'}</span>
                         <span className="text-xs text-ink-mute">{c.contact_name} / {c.email}</span>
                         <span className="text-xs text-ink-mute">注文 {count}件</span>
+                        {c.reminder === false && <span className="rounded-full bg-cream-deep px-2 py-0.5 text-[10px] text-ink-mute">リマインドOFF</span>}
                         <span className={`rounded-full px-2.5 py-0.5 text-xs ${CUSTOMER_STYLE[c.status]}`}>{CUSTOMER_STATUS[c.status]}</span>
                       </button>
                     </li>
