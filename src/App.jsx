@@ -13,6 +13,7 @@ import AuthModal from './components/AuthModal';
 import AccountPanel from './components/AccountPanel';
 import SetPasswordModal from './components/SetPasswordModal';
 import { useAccount } from './lib/useAccount';
+import { safeSetItem } from './lib/storageGuard';
 import { LabelBadges, RANK_ORDER } from './components/Badges';
 
 const BASE = import.meta.env.BASE_URL;
@@ -28,9 +29,8 @@ function usePersisted(key, initial) {
     }
   });
   useEffect(() => {
-    try {
-      localStorage.setItem(key, JSON.stringify(value));
-    } catch { /* 保存できなくても動作に影響なし */ }
+    // 容量いっぱいのときは、消してもよいデータを消してから保存し直す
+    safeSetItem(key, JSON.stringify(value));
   }, [key, value]);
   return [value, setValue];
 }

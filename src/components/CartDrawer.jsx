@@ -3,6 +3,7 @@ import { yen } from '../i18n';
 import { ORDER_EMAIL, SHOP_NAME, TAX_RATE } from '../config';
 import { placeOrder } from '../lib/db';
 import CardChoice from './CardChoice';
+import { safeSetItem } from '../lib/storageGuard';
 
 const FORM_KEY = 'ws-order-form';
 
@@ -53,7 +54,7 @@ export default function CartDrawer({ open, items, t, account, onAuth, onOrdered,
 
   useEffect(() => {
     try {
-      localStorage.setItem(FORM_KEY, JSON.stringify(form));
+      safeSetItem(FORM_KEY, JSON.stringify(form));
     } catch { /* 保存できなくても動作に影響なし */ }
   }, [form]);
 
