@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { fetchOrders, signOut, updateCustomer } from '../lib/db';
+import { fetchMyTier, fetchOrders, signOut, updateCustomer } from '../lib/db';
 import { yen } from '../i18n';
 
 const input = 'w-full rounded-xl border border-cream-line bg-white px-3 py-2 text-sm text-ink';
@@ -38,6 +38,11 @@ export default function AccountPanel({ t, account, onClose }) {
   const [orders, setOrders] = useState(null);
   const [draft, setDraft] = useState(profile);
   const [msg, setMsg] = useState('');
+  const [tier, setTier] = useState(null);
+
+  useEffect(() => {
+    if (profile?.status === 'approved') fetchMyTier().then(setTier);
+  }, [profile]);
 
   useEffect(() => {
     if (profile?.status === 'approved') fetchOrders(profile.id).then(setOrders).catch(() => setOrders([]));
@@ -76,6 +81,15 @@ export default function AccountPanel({ t, account, onClose }) {
 
         {profile?.status !== 'approved' && (
           <div className="bg-gold/15 px-5 py-3 text-sm text-ink">{profile?.status === 'suspended' ? t.account.suspended : t.account.pending}</div>
+        )}
+
+        {tier && (
+          <div className="border-b border-cream-line bg-gold/10 px-5 py-3 text-sm">
+            <div>{t.tier.current}：<span className="font-semibold">{tier.name}</span><span className="ml-2 text-xs text-ink-mute">（{t.tier.lastMonth} {Math.round(tier.last_month_kg * 10) / 10}kg）</span></div>
+            {!tier.fixed && tier.next_name && (
+              <div className="mt-0.5 text-xs text-ink-soft">{t.tier.toNext(Math.max(0, Math.round((tier.next_min_kg - tier.last_month_kg) * 10) / 10), tier.next_name)}</div>
+            )}
+          </div>
         )}
 
         <div className="flex gap-1 border-b border-cream-line px-5 pt-3 text-sm">

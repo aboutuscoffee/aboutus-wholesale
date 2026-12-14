@@ -6,7 +6,7 @@ const BEAN_COLUMNS = [
   'id', 'sort_order', 'country', 'country_ja', 'is_blend', 'rank', 'labels', 'name', 'subtitle', 'process', 'producer',
   'region', 'altitude', 'variety', 'components', 'crop', 'roast', 'flavor', 'story', 'stock', 'sold_out', 'info_card',
   'image_urls', 'catch_ja', 'catch_en', 'description_ja', 'description_en', 'sample_available', 'featured', 'hidden',
-  'updated_at', 'store_bean_id', 'has_sh400',
+  'updated_at', 'store_bean_id', 'has_sh400', 'limited',
 ].join(',');
 
 export async function fetchBeans() {
@@ -102,6 +102,7 @@ export function toBean(row) {
     wholesale: row.price_1kg,
     sh400: row.price_sh400,
     hasSh400: Boolean(row.has_sh400), // 価格が非公開でも Strong Hold 対応かは分かる
+    limited: Boolean(row.limited), // 限定公開（指定した取引先だけに表示）
   };
 }
 
@@ -218,4 +219,65 @@ export async function fetchCustomers() {
   const { data, error } = await supabase.from('ws_customers').select('*').order('created_at', { ascending: false });
   if (error) throw new Error(error.message);
   return data ?? [];
+}
+
+// ===== 一部公開（取引先ごとに見せる豆） =====
+// mode: allow = 限定の豆を見せる / deny = 通常の豆を見せない
+export async function fetchBeanAccess({ beanId, customerId } = {}) {
+  let q = supabase.from('ws_bean_access').select('*');
+  if (beanId) q = q.eq('bean_id', beanId);
+  if (customerId) q = q.eq('customer_id', customerId);
+  const { data, error } = await q;
+  if (error) throw new Error(error.message);
+  return data ?? [];
+}
+
+export async function setBeanAccess(beanId, customerId, mode) {
+  if (mode) {
+    const { error } = await supabase.from('ws_bean_access').upsert({ bean_id: beanId, customer_id: customerId, mode });
+    if (error) throw new Error(error.message);
+  } else {
+    const { error } = await supabase.from('ws_bean_access').delete().eq('bean_id', beanId).eq('customer_id', customerId);
+    if (error) throw new Error(error.message);
+  }
+}
+
+// ===== ランク別価格 =====
+export async function fetchTiers() {
+  const { data, error } = await supabase.from('ws_tiers').select('*').order('level');
+  if (error) throw new Error(error.message);
+  return data ?? [];
+}
+
+export async function saveTiers(tiers) {
+  const { error } = await supabase.from('ws_tiers').upsert(tiers.map(({ level, name, min_kg }) => ({ level, name, min_kg })));
+  if (error) throw new Error(error.message);
+}
+
+export async function fetchTierPrices(beanId) {
+  const { data, error } = await supabase.from('ws_tier_prices').select('*').eq('bean_id', beanId);
+  if (error) throw new Error(error.message);
+  return data ?? [];
+}
+
+// 空欄のランクは行ごと消す（通常の卸価格になる）
+export async function saveTierPrices(beanId, rows) {
+  const { error: delErr } = await supabase.from('ws_tier_prices').delete().eq('bean_id', beanId);
+  if (delErr) throw new Error(delErr.message);
+  const keep = rows.filter((r) => r.price_1kg != null || r.price_sh400 != null);
+  if (!keep.length) return;
+  const { error } = await supabase.from('ws_tier_prices').insert(keep.map(({ level, price_1kg, price_sh400 }) => ({ bean_id: beanId, level, price_1kg, price_sh400 })));
+  if (error) throw new Error(error.message);
+}
+
+export async function fetchMyTier() {
+  const { data, error } = await supabase.rpc('ws_my_tier');
+  if (error) return null;
+  return data;
+}
+
+export async function fetchAdminCustomerTiers() {
+  const { data, error } = await supabase.rpc('ws_admin_customer_tiers');
+  if (error) throw new Error(error.message);
+  return Object.fromEntries((data ?? []).map((r) => [r.customer_id, r]));
 }

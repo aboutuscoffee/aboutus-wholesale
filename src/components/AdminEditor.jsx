@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { deleteBean, saveBean, uploadImage } from '../lib/db';
+import { useEffect, useState } from 'react';
+import { deleteBean, fetchBeanAccess, fetchCustomers, fetchTierPrices, fetchTiers, saveBean, saveTierPrices, setBeanAccess, uploadImage } from '../lib/db';
 import { RANK_ORDER } from './Badges';
 import { makeT } from '../i18n';
 
@@ -13,7 +13,7 @@ const EMPTY = {
   roast: '', flavor: '', story: '', stock: '', sold_out: false, info_card: false,
   price_1kg: null, price_sh400: null, image_urls: [], catch_ja: '', catch_en: '',
   description_ja: '', description_en: '', sample_available: false, featured: false, hidden: false,
-  store_bean_id: null,
+  store_bean_id: null, limited: false,
 };
 
 const slug = (s) => s.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -40,6 +40,33 @@ export default function AdminEditor({ row, rows, prices = {}, storeCards = [], o
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // ランク別価格・公開範囲（別テーブルなので保存時にまとめて書き込む）
+  const [tiers, setTiers] = useState([]);
+  const [tierPrices, setTierPrices] = useState({});
+  const [customers, setCustomers] = useState([]);
+  const [access, setAccess] = useState({}); // 取引先ID → 'allow' | 'deny'（今の保存内容）
+  const [picked, setPicked] = useState(new Set()); // 画面で選んでいる取引先
+
+  useEffect(() => {
+    fetchTiers().then(setTiers).catch(() => {});
+    fetchCustomers().then((list) => setCustomers(list.filter((c) => c.role === 'customer' && c.status === 'approved'))).catch(() => {});
+    if (row) {
+      fetchTierPrices(row.id).then((list) => setTierPrices(Object.fromEntries(list.map((r) => [r.level, r])))).catch(() => {});
+      fetchBeanAccess({ beanId: row.id }).then((list) => {
+        setAccess(Object.fromEntries(list.map((a) => [a.customer_id, a.mode])));
+        setPicked(new Set(list.filter((a) => a.mode === (row.limited ? 'allow' : 'deny')).map((a) => a.customer_id)));
+      }).catch(() => {});
+    }
+  }, [row]);
+
+  const setTierPrice = (level, k, v) => setTierPrices((tp) => ({
+    ...tp, [level]: { ...tp[level], level, [k]: v === '' ? null : Number(v.replace(/[^\d]/g, '')) },
+  }));
+  const togglePicked = (id) => setPicked((set) => {
+    const next = new Set(set);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
 
   const set = (k, v) => setDraft((d) => ({ ...d, [k]: v }));
   const text = (k) => ({ value: draft[k] ?? '', onChange: (e) => set(k, e.target.value) });
@@ -85,7 +112,15 @@ export default function AdminEditor({ row, rows, prices = {}, storeCards = [], o
         id = base;
         for (let n = 2; rows.some((r) => r.id === id); n++) id = `${base}-${n}`;
       }
-      onSaved(await saveBean({ ...draft, id }));
+      const saved = await saveBean({ ...draft, id });
+      await saveTierPrices(id, tiers.map((tr) => ({ level: tr.level, price_1kg: tierPrices[tr.level]?.price_1kg ?? null, price_sh400: tierPrices[tr.level]?.price_sh400 ?? null })));
+      // 公開範囲：限定なら「見せる取引先」、通常なら「見せない取引先」として保存
+      const mode = draft.limited ? 'allow' : 'deny';
+      for (const c of customers) {
+        const want = picked.has(c.id) ? mode : null;
+        if ((access[c.id] ?? null) !== want) await setBeanAccess(id, c.id, want);
+      }
+      onSaved(saved);
       onClose();
     } catch (e) {
       setError(`保存失敗: ${e.message}`);
@@ -170,6 +205,42 @@ export default function AdminEditor({ row, rows, prices = {}, storeCards = [], o
           {check('info_card', 'インフォカードあり')}
           {check('sample_available', 'サンプルあり')}
         </div>
+
+        <h3 className="mb-1 mt-6 text-sm font-medium">ランク別価格（税抜・円）</h3>
+        <p className="mb-2 text-xs text-ink-mute">前月の発注量で決まるランクごとの価格です。空欄のランクは通常の卸価格になります（取引先ごとの特別価格がある場合はそちらが優先）。</p>
+        <div className="overflow-hidden rounded-xl bg-white ring-1 ring-cream-line">
+          <table className="w-full text-sm">
+            <thead className="bg-cream text-[11px] text-ink-mute">
+              <tr><th className="px-3 py-2 text-left font-normal">ランク</th><th className="px-2 py-2 font-normal">1kg</th><th className="px-2 py-2 font-normal">Strong Hold 400g</th></tr>
+            </thead>
+            <tbody>
+              {tiers.map((tr) => (
+                <tr key={tr.level} className="border-t border-cream-line/60">
+                  <td className="px-3 py-1.5">{tr.name}<span className="ml-1 text-[11px] text-ink-mute">前月 {tr.min_kg}kg〜</span></td>
+                  <td className="px-2 py-1.5"><input inputMode="numeric" className="w-full rounded-lg border border-cream-line px-2 py-1 text-right text-sm" placeholder={draft.price_1kg ?? '—'} value={tierPrices[tr.level]?.price_1kg ?? ''} onChange={(e) => setTierPrice(tr.level, 'price_1kg', e.target.value)} /></td>
+                  <td className="px-2 py-1.5"><input inputMode="numeric" className="w-full rounded-lg border border-cream-line px-2 py-1 text-right text-sm" placeholder={draft.price_sh400 ?? '—'} value={tierPrices[tr.level]?.price_sh400 ?? ''} onChange={(e) => setTierPrice(tr.level, 'price_sh400', e.target.value)} /></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        <h3 className="mb-1 mt-6 text-sm font-medium">公開範囲</h3>
+        <div className="flex flex-wrap gap-4 text-sm">
+          <label className="flex items-center gap-2"><input type="radio" checked={!draft.limited} onChange={() => { set('limited', false); setPicked(new Set()); }} />通常（全員に公開）</label>
+          <label className="flex items-center gap-2"><input type="radio" checked={Boolean(draft.limited)} onChange={() => { set('limited', true); setPicked(new Set()); }} />限定公開（選んだ取引先だけ）</label>
+        </div>
+        <p className="mb-2 mt-1 text-xs text-ink-mute">{draft.limited ? 'チェックした取引先にだけ表示されます。ログインしていない人や他の取引先には、この豆は表示されません。' : 'チェックした取引先には、この豆を表示しません（それ以外の人には通常どおり表示）。'}</p>
+        {customers.length === 0 ? <p className="text-xs text-ink-mute">承認済みの取引先がまだいません</p> : (
+          <div className="flex flex-wrap gap-2">
+            {customers.map((c) => (
+              <label key={c.id} className={`flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-xs ring-1 ${picked.has(c.id) ? (draft.limited ? 'bg-sea-deep text-white ring-sea-deep' : 'bg-rust text-white ring-rust') : 'bg-white ring-cream-line'}`}>
+                <input type="checkbox" className="hidden" checked={picked.has(c.id)} onChange={() => togglePicked(c.id)} />
+                {draft.limited ? '✓ ' : picked.has(c.id) ? '✕ ' : ''}{c.shop_name || c.email}
+              </label>
+            ))}
+          </div>
+        )}
 
         <h3 className="mb-2 mt-6 text-sm font-medium">豆の情報</h3>
         <div className="grid gap-3 sm:grid-cols-2">

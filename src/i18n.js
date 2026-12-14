@@ -158,6 +158,12 @@ const dict = {
       changed: 'パスワードを変更しました。このままご利用いただけます。',
     },
     sortRank: 'ランク別',
+    limitedBadge: '限定',
+    tier: {
+      current: '今月のランク',
+      lastMonth: '前月のご注文',
+      toNext: (kg, name) => `今月あと ${kg}kg ご注文いただくと、来月は ${name} の価格になります`,
+    },
     labels: {
       champion: 'Champion',
       lastChance: '間もなく終売',
@@ -330,6 +336,12 @@ const dict = {
       changed: 'Your password has been changed.',
     },
     sortRank: 'By rank',
+    limitedBadge: 'Limited',
+    tier: {
+      current: 'Your tier this month',
+      lastMonth: 'last month',
+      toNext: (kg, name) => `Order ${kg}kg more this month to get ${name} prices next month`,
+    },
     labels: {
       champion: 'Champion',
       lastChance: 'Last chance',

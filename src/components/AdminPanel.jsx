@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { fetchCustomerPrices, fetchCustomers, fetchOrders, fetchResetRequests, markResetHandled, saveCustomerPrices, sendPasswordResetEmail, updateCustomer, updateOrder } from '../lib/db';
+import { fetchAdminCustomerTiers, fetchBeanAccess, fetchCustomerPrices, fetchCustomers, fetchOrders, fetchResetRequests, fetchTiers, markResetHandled, saveCustomerPrices, saveTiers, sendPasswordResetEmail, setBeanAccess, updateCustomer, updateOrder } from '../lib/db';
 import { yen } from '../i18n';
 import { OrderItems, STATUS_STYLE } from './AccountPanel';
 import WeeklySummary from './WeeklySummary';
@@ -61,10 +61,30 @@ function OrderCard({ order, customer, t, onChange }) {
   );
 }
 
-function CustomerDetail({ customer, beans, orders, t, onChange, onBack }) {
+function CustomerDetail({ customer, beans, orders, tiers, tierInfo, t, onChange, onBack }) {
   const [draft, setDraft] = useState(customer);
   const [prices, setPrices] = useState(null);
   const [msg, setMsg] = useState('');
+  const [access, setAccess] = useState(null); // 豆ID → 'allow' | 'deny'
+
+  useEffect(() => {
+    fetchBeanAccess({ customerId: customer.id })
+      .then((list) => setAccess(Object.fromEntries(list.map((a) => [a.bean_id, a.mode]))))
+      .catch(() => setAccess({}));
+  }, [customer.id]);
+
+  // この取引先にこの豆が見えるか（通常の豆＝見せない指定がなければ見える／限定の豆＝見せる指定があれば見える）
+  const visible = (b) => (b.limited ? access?.[b.key] === 'allow' : access?.[b.key] !== 'deny');
+  const toggleVisible = async (b) => {
+    const show = !visible(b);
+    const mode = b.limited ? (show ? 'allow' : null) : (show ? null : 'deny');
+    try {
+      await setBeanAccess(b.key, customer.id, mode);
+      setAccess((a) => ({ ...a, [b.key]: mode ?? undefined }));
+    } catch (e) {
+      setMsg(e.message);
+    }
+  };
 
   useEffect(() => {
     fetchCustomerPrices(customer.id)
@@ -151,9 +171,39 @@ function CustomerDetail({ customer, beans, orders, t, onChange, onBack }) {
       </section>
       {msg && <p className="text-sm text-sea-deep">{msg}</p>}
 
+      <section className="rounded-xl bg-white p-3 ring-1 ring-cream-line">
+        <h4 className="mb-1 text-sm font-medium">ランク</h4>
+        <p className="text-sm">
+          今月：<span className="font-medium">{tiers.find((tr) => tr.level === tierInfo?.level)?.name ?? '—'}</span>
+          <span className="ml-2 text-xs text-ink-mute">（前月の発注量 {Math.round((tierInfo?.last_month_kg ?? 0) * 10) / 10}kg{draft.tier_override ? '・手動で固定中' : ''}）</span>
+        </p>
+        <label className="mt-2 flex items-center gap-2 text-xs">
+          ランクを手動で固定
+          <select className="rounded-lg border border-cream-line px-2 py-1 text-sm" value={draft.tier_override ?? ''} onChange={(e) => save({ tier_override: e.target.value ? Number(e.target.value) : null })}>
+            <option value="">固定しない（前月の発注量で自動）</option>
+            {tiers.map((tr) => <option key={tr.level} value={tr.level}>{tr.name}</option>)}
+          </select>
+        </label>
+      </section>
+
+      <section>
+        <h4 className="mb-1 text-sm font-medium">この取引先に表示する豆</h4>
+        <p className="mb-2 text-xs text-ink-mute">押すと切り替わります。「限定」の豆は、ここでチェックした取引先にだけ表示されます。</p>
+        {access == null ? <p className="text-sm text-ink-mute">読み込み中…</p> : (
+          <div className="flex flex-wrap gap-1.5">
+            {beans.map((b) => (
+              <button key={b.key} type="button" onClick={() => toggleVisible(b)} className={`rounded-full px-2.5 py-1 text-xs ring-1 ${visible(b) ? 'bg-white ring-[#4c6b44]/50' : 'bg-cream-deep text-ink-mute line-through ring-cream-line'}`}>
+                {b.limited && <span className="mr-1 rounded bg-sea-deep px-1 text-[10px] text-white no-underline">限定</span>}
+                {b.title}
+              </button>
+            ))}
+          </div>
+        )}
+      </section>
+
       <section>
         <h4 className="mb-1 text-sm font-medium">取引先別の特別価格（税抜）</h4>
-        <p className="mb-2 text-xs text-ink-mute">空欄の豆は通常の卸価格になります。</p>
+        <p className="mb-2 text-xs text-ink-mute">ランク価格より優先されます。空欄の豆はランク価格（なければ通常の卸価格）になります。</p>
         {prices == null ? <p className="text-sm text-ink-mute">読み込み中…</p> : (
           <div className="max-h-80 overflow-y-auto rounded-xl bg-white ring-1 ring-cream-line">
             <table className="w-full text-sm">
@@ -196,6 +246,46 @@ function CustomerDetail({ customer, beans, orders, t, onChange, onBack }) {
   );
 }
 
+// ランクの名前と、前月の発注量の下限kgを設定する
+function TierSettings({ tiers, onSaved }) {
+  const [draft, setDraft] = useState(tiers);
+  const [msg, setMsg] = useState('');
+  useEffect(() => setDraft(tiers), [tiers]);
+  const set = (level, k, v) => setDraft((list) => list.map((tr) => (tr.level === level ? { ...tr, [k]: v } : tr)));
+  const save = async () => {
+    setMsg('');
+    try {
+      const cleaned = draft.map((tr) => ({ ...tr, min_kg: Number(tr.min_kg) || 0 }));
+      await saveTiers(cleaned);
+      onSaved(cleaned);
+      setMsg('保存しました');
+    } catch (e) {
+      setMsg(e.message);
+    }
+  };
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-ink-soft">取引先のランクは、<b>前月（1日〜末日）の発注量</b>で毎月自動で決まります（焙煎豆1kg＝1kg、Strong Hold 400g＝0.4kg、キャンセルを除く）。豆ごとのランク価格は、各豆の「編集」で入力します。</p>
+      <div className="overflow-hidden rounded-xl bg-white ring-1 ring-cream-line">
+        <table className="w-full text-sm">
+          <thead className="bg-cream text-[11px] text-ink-mute"><tr><th className="px-3 py-2 text-left font-normal">ランク</th><th className="px-3 py-2 text-left font-normal">名前</th><th className="px-3 py-2 text-left font-normal">前月の発注量（この量以上）</th></tr></thead>
+          <tbody>
+            {draft.map((tr) => (
+              <tr key={tr.level} className="border-t border-cream-line/60">
+                <td className="px-3 py-2">{tr.level}</td>
+                <td className="px-3 py-2"><input className="w-full rounded-lg border border-cream-line px-2 py-1 text-sm" value={tr.name} onChange={(e) => set(tr.level, 'name', e.target.value)} /></td>
+                <td className="px-3 py-2"><input inputMode="decimal" className="w-24 rounded-lg border border-cream-line px-2 py-1 text-right text-sm" value={tr.min_kg} onChange={(e) => set(tr.level, 'min_kg', e.target.value)} /> kg〜</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {msg && <p className="text-sm text-sea-deep">{msg}</p>}
+      <button type="button" onClick={save} className="rounded-full bg-ink px-5 py-2.5 text-sm text-white">保存</button>
+    </div>
+  );
+}
+
 export default function AdminPanel({ t, beans, onClose, onPendingCount }) {
   const [tab, setTab] = useState('orders');
   const [orders, setOrders] = useState([]);
@@ -205,11 +295,15 @@ export default function AdminPanel({ t, beans, onClose, onPendingCount }) {
   const [error, setError] = useState('');
   const [requests, setRequests] = useState([]);
   const [notice, setNotice] = useState('');
+  const [tiers, setTiers] = useState([]);
+  const [tierInfo, setTierInfo] = useState({});
 
   useEffect(() => {
     Promise.all([fetchOrders(), fetchCustomers(), fetchResetRequests()])
       .then(([o, c, r]) => { setOrders(o); setCustomers(c); setRequests(r); })
       .catch((e) => setError(e.message));
+    fetchTiers().then(setTiers).catch(() => {});
+    fetchAdminCustomerTiers().then(setTierInfo).catch(() => {});
   }, []);
 
   // パスワード再設定の依頼：登録済みのメールか・店名が一致するかを見て、本人確認できたら再設定メールを送る
@@ -241,13 +335,15 @@ export default function AdminPanel({ t, beans, onClose, onPendingCount }) {
           <button type="button" onClick={onClose} aria-label={t.close} className="flex h-9 w-9 items-center justify-center rounded-full text-xl hover:bg-cream-deep">×</button>
         </header>
         <div className="no-scrollbar flex gap-1 overflow-x-auto whitespace-nowrap border-b border-cream-line px-5 pt-3 text-sm">
-          {[['orders', `注文${newOrders ? `（新着 ${newOrders}）` : ''}`], ['weekly', '週ごとの集計・発送CSV'], ['customers', `取引先${pending ? `（対応待ち ${pending}）` : ''}`]].map(([k, label]) => (
+          {[['orders', `注文${newOrders ? `（新着 ${newOrders}）` : ''}`], ['weekly', '週ごとの集計・発送CSV'], ['tiers', 'ランク設定'], ['customers', `取引先${pending ? `（対応待ち ${pending}）` : ''}`]].map(([k, label]) => (
             <button key={k} type="button" onClick={() => { setTab(k); setSelected(null); }} className={`-mb-px border-b-2 px-3 py-2 ${tab === k ? 'border-ink font-medium' : 'border-transparent text-ink-mute'}`}>{label}</button>
           ))}
         </div>
 
         <div className="flex-1 overflow-y-auto px-5 py-4">
           {error && <p className="mb-3 text-sm text-rust">{error}</p>}
+
+          {tab === 'tiers' && <TierSettings tiers={tiers} onSaved={setTiers} />}
 
           {tab === 'weekly' && (
             <WeeklySummary
@@ -316,6 +412,7 @@ export default function AdminPanel({ t, beans, onClose, onPendingCount }) {
                         <span className="min-w-0 flex-1 truncate font-medium">{c.shop_name || '（店名未入力）'}</span>
                         <span className="text-xs text-ink-mute">{c.contact_name} / {c.email}</span>
                         <span className="text-xs text-ink-mute">注文 {count}件</span>
+                        {tierInfo[c.id] && <span className="rounded-full bg-gold/15 px-2 py-0.5 text-[10px] text-gold">{tiers.find((tr) => tr.level === tierInfo[c.id].level)?.name}</span>}
                         {c.reminder === false && <span className="rounded-full bg-cream-deep px-2 py-0.5 text-[10px] text-ink-mute">リマインドOFF</span>}
                         <span className={`rounded-full px-2.5 py-0.5 text-xs ${CUSTOMER_STYLE[c.status]}`}>{CUSTOMER_STATUS[c.status]}</span>
                       </button>
@@ -331,6 +428,8 @@ export default function AdminPanel({ t, beans, onClose, onPendingCount }) {
               customer={byId[selected]}
               beans={beans}
               orders={orders}
+              tiers={tiers}
+              tierInfo={tierInfo[selected]}
               t={t}
               onBack={() => setSelected(null)}
               onChange={(u) => setCustomers((list) => list.map((x) => (x.id === u.id ? u : x)))}

@@ -59,6 +59,7 @@ export function LabelBadges({ bean, media, t, soldOut, compact = false }) {
       {soldOut && (
         <span className="rounded-full bg-ink px-2.5 py-0.5 text-[11px] font-medium tracking-wide text-white">{t.soldOut}</span>
       )}
+      {bean.limited && <span className="rounded-full bg-ink px-2.5 py-0.5 text-[11px] font-semibold tracking-wide text-gold ring-1 ring-gold/60">{t.limitedBadge}</span>}
       {bean.labels.includes('directTrade') && <DirectTradeBadge t={t} />}
       {bean.labels.filter((id) => id !== 'directTrade').map((id) => (
         <span key={id} className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${LABEL_STYLE[id]}`}>
