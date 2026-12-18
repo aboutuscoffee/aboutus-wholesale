@@ -9,10 +9,10 @@ export const TAX_RATE = 0.08; // 飲食料品 軽減税率
 // ご依頼主の住所・電話番号は B2 の取り込みに必須。未入力のままだと取り込み時にエラーになる
 export const SHIPPER = {
   name: 'ABOUT US COFFEE',
-  phone: '',      // 例: 075-000-0000
-  postal: '',     // 例: 604-0000
-  address: '',    // 例: 京都府京都市中京区〇〇町1-2
-  apartment: '',  // 建物名など（任意）
+  phone: '075-384-1890',
+  postal: '604-8324',
+  address: '京都府京都市中京区姉猪熊町325-2',
+  apartment: '', // 建物名など（任意）
 };
 
 export const YAMATO = {
