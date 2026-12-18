@@ -20,6 +20,8 @@ const SUPABASE_URL = 'https://wejzwflqswvqepvhruic.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_HeLV55gA-UN9cLzAXrUQ1w_RCp-IMF5';
 const APP_URL = 'https://aboutuscoffee.github.io/aboutus-wholesale/';
 const SENDER_NAME = 'ABOUT US COFFEE';
+// プッシュ通知を送る Edge Function の名前（Supabase が自動で付けた URL。中身は supabase/functions/ws-push/index.ts）
+const PUSH_FUNCTION = 'super-worker';
 
 // ===== 文面 =====
 const REMINDER_SUBJECT = '【ABOUT US COFFEE】今週のご注文締め切りは日曜23:59です';
@@ -102,7 +104,7 @@ function rpc(name, body) {
 function push(customerIds, title, body) {
   if (!customerIds.length) return;
   try {
-    const res = UrlFetchApp.fetch(`${SUPABASE_URL}/functions/v1/ws-push`, {
+    const res = UrlFetchApp.fetch(`${SUPABASE_URL}/functions/v1/${PUSH_FUNCTION}`, {
       method: 'post',
       contentType: 'application/json',
       headers: { apikey: SUPABASE_ANON_KEY },
