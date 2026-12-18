@@ -323,6 +323,15 @@ export async function saveInvoiceDraft(draft) {
 }
 
 // 確認済みの請求書を発行（発行時の書類を保存し、Apps Script がPDFにしてメール送信）
+// 取引先が自分の発行済み請求書を見る（下書きは見えない）
+export async function fetchMyInvoices(customerId) {
+  const { data, error } = await supabase.from('ws_invoices')
+    .select('id, invoice_no, period, issue_date, due_date, total, html, status')
+    .eq('customer_id', customerId).eq('status', 'issued').order('period', { ascending: false });
+  if (error) throw new Error(error.message);
+  return data ?? [];
+}
+
 export async function issueInvoice(id, html) {
   const { data, error } = await supabase.from('ws_invoices')
     .update({ status: 'issued', html, issued_at: new Date().toISOString() })

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { fetchMyTier, fetchOrders, signOut, updateCustomer } from '../lib/db';
+import { fetchMyInvoices, fetchMyTier, fetchOrders, signOut, updateCustomer } from '../lib/db';
+import { openDocument } from '../lib/documents';
 import { disablePush, enablePush, isIOS, isStandalone, pushStatus } from '../lib/push';
 import { yen } from '../i18n';
 
@@ -37,6 +38,7 @@ export default function AccountPanel({ t, account, onClose }) {
   const { profile, setProfile } = account;
   const [tab, setTab] = useState('orders');
   const [orders, setOrders] = useState(null);
+  const [invoices, setInvoices] = useState(null);
   const [draft, setDraft] = useState(profile);
   const [msg, setMsg] = useState('');
   const [tier, setTier] = useState(null);
@@ -70,6 +72,7 @@ export default function AccountPanel({ t, account, onClose }) {
 
   useEffect(() => {
     if (profile?.status === 'approved') fetchOrders(profile.id).then(setOrders).catch(() => setOrders([]));
+    if (profile?.status === 'approved') fetchMyInvoices(profile.id).then(setInvoices).catch(() => setInvoices([]));
     else setOrders([]);
   }, [profile]);
 
@@ -136,7 +139,7 @@ export default function AccountPanel({ t, account, onClose }) {
         )}
 
         <div className="flex gap-1 border-b border-cream-line px-5 pt-3 text-sm">
-          {['orders', 'profile'].map((k) => (
+          {['orders', 'invoices', 'profile'].map((k) => (
             <button key={k} type="button" onClick={() => setTab(k)} className={`-mb-px border-b-2 px-3 py-2 ${tab === k ? 'border-ink font-medium' : 'border-transparent text-ink-mute'}`}>
               {t.account[k]}
             </button>
@@ -159,8 +162,39 @@ export default function AccountPanel({ t, account, onClose }) {
                       <div className="mt-2 flex justify-between border-t border-cream-line pt-2 text-sm font-semibold">
                         <span>{t.total}</span><span>{yen(o.total)}</span>
                       </div>
+                      {o.status === 'shipped' && o.delivery_note_html && (
+                        <button type="button" onClick={() => openDocument(o.delivery_note_html)} className="mt-3 w-full rounded-full py-2 text-xs ring-1 ring-cream-line hover:ring-ink">
+                          {t.account.deliveryNote}
+                        </button>
+                      )}
                     </li>
                   ))}
+                </ul>
+              )
+          )}
+
+          {tab === 'invoices' && (
+            invoices == null ? <p className="py-10 text-center text-sm text-ink-mute">{t.loading}</p>
+              : invoices.length === 0 ? <p className="py-10 text-center text-sm text-ink-mute">{t.account.noInvoices}</p>
+              : (
+                <ul className="space-y-3">
+                  {invoices.map((inv) => {
+                    const [y, m] = inv.period.split('-');
+                    return (
+                      <li key={inv.id} className="rounded-2xl bg-white p-4 ring-1 ring-cream-line">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="text-sm font-medium">{t.account.invoiceMonth(y, Number(m))}<span className="ml-2 text-xs font-normal text-ink-mute">{inv.invoice_no}</span></div>
+                          <span className="text-sm font-semibold">{yen(inv.total)}</span>
+                        </div>
+                        {inv.due_date && <div className="mt-1 text-xs text-ink-mute">{t.account.dueDate}：{inv.due_date.replace(/-/g, '/')}</div>}
+                        {inv.html && (
+                          <button type="button" onClick={() => openDocument(inv.html)} className="mt-3 w-full rounded-full py-2 text-xs ring-1 ring-cream-line hover:ring-ink">
+                            {t.account.viewInvoice}
+                          </button>
+                        )}
+                      </li>
+                    );
+                  })}
                 </ul>
               )
           )}
