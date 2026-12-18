@@ -337,8 +337,8 @@ function TierSettings({ tiers, onSaved }) {
   );
 }
 
-export default function AdminPanel({ t, beans, onClose, onPendingCount }) {
-  const [tab, setTab] = useState('orders');
+export default function AdminPanel({ t, beans, initialTab = 'orders', onClose, onPendingCount }) {
+  const [tab, setTab] = useState(initialTab);
   const [orders, setOrders] = useState([]);
   const [customers, setCustomers] = useState([]);
   const [statusFilter, setStatusFilter] = useState('active');

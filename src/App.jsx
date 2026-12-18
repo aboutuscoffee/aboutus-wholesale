@@ -11,6 +11,7 @@ import AdminEditor from './components/AdminEditor';
 import AdminPanel from './components/AdminPanel';
 import AuthModal from './components/AuthModal';
 import AccountPanel from './components/AccountPanel';
+import HostMenu from './components/HostMenu';
 import SetPasswordModal from './components/SetPasswordModal';
 import { useAccount } from './lib/useAccount';
 import { safeSetItem } from './lib/storageGuard';
@@ -66,6 +67,7 @@ export default function App() {
   const [authOpen, setAuthOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
+  const [adminTab, setAdminTab] = useState('orders');
   const account = useAccount();
   // 管理者は Supabase のログイン（ws_customers.role = 'admin'）で判定する
   const admin = { ok: account.isAdmin };
@@ -262,7 +264,7 @@ export default function App() {
               className="flex max-w-[9rem] items-center gap-1.5 rounded-full bg-white px-3 py-2 text-xs ring-1 ring-cream-line hover:ring-ink sm:max-w-[14rem] sm:text-sm"
             >
               <UserIcon />
-              <span className="hidden truncate sm:inline">{account.user ? (account.profile?.shop_name || t.account.title) : t.auth.login}</span>
+              <span className="hidden truncate sm:inline">{account.user ? (admin.ok ? '管理メニュー' : account.profile?.shop_name || t.account.title) : t.auth.login}</span>
             </button>
             <button
               type="button"
@@ -545,8 +547,10 @@ export default function App() {
 
       {account.recovery && <SetPasswordModal t={t} onDone={account.endRecovery} />}
       {authOpen && <AuthModal t={t} onClose={() => setAuthOpen(false)} onLoggedIn={() => account.refresh()} />}
-      {accountOpen && account.profile && <AccountPanel t={t} account={account} onClose={() => setAccountOpen(false)} />}
-      {adminOpen && admin.ok && <AdminPanel t={t} beans={beans} onClose={() => setAdminOpen(false)} onPendingCount={setAdminBadge} />}
+      {accountOpen && account.profile && (admin.ok
+        ? <HostMenu profile={account.profile} badge={adminBadge} onOpen={(tab) => { setAccountOpen(false); setAdminTab(tab); setAdminOpen(true); }} onClose={() => setAccountOpen(false)} />
+        : <AccountPanel t={t} account={account} onClose={() => setAccountOpen(false)} />)}
+      {adminOpen && admin.ok && <AdminPanel t={t} beans={beans} initialTab={adminTab} onClose={() => { setAdminOpen(false); setAdminTab('orders'); }} onPendingCount={setAdminBadge} />}
 
       <CartDrawer
         account={account}
