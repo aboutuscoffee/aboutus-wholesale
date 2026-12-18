@@ -20,3 +20,6 @@ export const YAMATO = {
   coolType: '0',    // クール区分 0: 通常
   itemName: 'コーヒー豆',
 };
+
+// プッシュ通知の公開鍵（公開してよい鍵。対になる秘密鍵は Supabase の Edge Function にだけ登録）
+export const VAPID_PUBLIC_KEY = 'BAPLGaK-pSntISnYvrHqplPatA4JsGhNf-u0H-_Aig0YnD1OHY2-mqTXtINW_33xMd10PgmtODrZsHdSBRru9WU';

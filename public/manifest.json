@@ -1,0 +1,13 @@
+{
+  "name": "ABOUT US COFFEE Wholesale",
+  "short_name": "AUC Wholesale",
+  "start_url": "/aboutus-wholesale/",
+  "scope": "/aboutus-wholesale/",
+  "display": "standalone",
+  "background_color": "#f4efe9",
+  "theme_color": "#292524",
+  "icons": [
+    { "src": "/aboutus-wholesale/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/aboutus-wholesale/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

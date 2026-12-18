@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { fetchMyTier, fetchOrders, signOut, updateCustomer } from '../lib/db';
+import { disablePush, enablePush, isIOS, isStandalone, pushStatus } from '../lib/push';
 import { yen } from '../i18n';
 
 const input = 'w-full rounded-xl border border-cream-line bg-white px-3 py-2 text-sm text-ink';
@@ -39,6 +40,29 @@ export default function AccountPanel({ t, account, onClose }) {
   const [draft, setDraft] = useState(profile);
   const [msg, setMsg] = useState('');
   const [tier, setTier] = useState(null);
+  const [push, setPush] = useState('loading');
+  const [pushMsg, setPushMsg] = useState('');
+
+  useEffect(() => {
+    pushStatus().then(setPush).catch(() => setPush('unsupported'));
+  }, []);
+
+  const togglePush = async () => {
+    setPushMsg('');
+    try {
+      if (push === 'on') {
+        await disablePush();
+        setPush('off');
+      } else {
+        await enablePush(profile.id);
+        setPush('on');
+        setPushMsg(t.push.enabled);
+      }
+    } catch (e) {
+      setPushMsg(e.message);
+      setPush(await pushStatus().catch(() => 'off'));
+    }
+  };
 
   useEffect(() => {
     if (profile?.status === 'approved') fetchMyTier().then(setTier);
@@ -89,6 +113,25 @@ export default function AccountPanel({ t, account, onClose }) {
             {!tier.fixed && tier.next_name && (
               <div className="mt-0.5 text-xs text-ink-soft">{t.tier.toNext(Math.max(0, Math.round((tier.next_min_kg - tier.last_month_kg) * 10) / 10), tier.next_name)}</div>
             )}
+          </div>
+        )}
+
+        {profile?.status === 'approved' && (
+          <div className="border-b border-cream-line px-5 py-3 text-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-medium">{t.push.title}</span>
+              {push === 'unsupported' || (isIOS() && !isStandalone()) ? null : push === 'denied' ? (
+                <span className="text-xs text-rust">{t.push.denied}</span>
+              ) : (
+                <button type="button" onClick={togglePush} disabled={push === 'loading'} className={`rounded-full px-4 py-1.5 text-xs font-medium ${push === 'on' ? 'bg-white ring-1 ring-cream-line' : 'bg-ink text-white'}`}>
+                  {push === 'on' ? t.push.turnOff : t.push.turnOn}
+                </button>
+              )}
+            </div>
+            <p className="mt-1 text-[11px] leading-relaxed text-ink-mute">
+              {isIOS() && !isStandalone() ? t.push.iosHint : push === 'unsupported' ? t.push.unsupported : push === 'on' ? t.push.onNote : t.push.offNote}
+            </p>
+            {pushMsg && <p className="mt-1 text-xs text-sea-deep">{pushMsg}</p>}
           </div>
         )}
 

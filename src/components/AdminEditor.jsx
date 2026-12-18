@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { deleteBean, fetchBeanAccess, fetchCustomers, fetchTierPrices, fetchTiers, saveBean, saveTierPrices, setBeanAccess, uploadImage } from '../lib/db';
 import { RANK_ORDER } from './Badges';
+import { notifyNewBean } from '../lib/push';
 import { makeT } from '../i18n';
 
 const MAX_IMAGES = 4;
@@ -40,6 +41,7 @@ export default function AdminEditor({ row, rows, prices = {}, storeCards = [], o
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [notifyMsg, setNotifyMsg] = useState('');
   // ランク別価格・公開範囲（別テーブルなので保存時にまとめて書き込む）
   const [tiers, setTiers] = useState([]);
   const [tierPrices, setTierPrices] = useState({});
@@ -317,6 +319,27 @@ export default function AdminEditor({ row, rows, prices = {}, storeCards = [], o
           {check('featured', 'Pick Up に表示')}
           {check('hidden', 'カタログで非表示')}
         </div>
+
+        {!isNew && (
+          <div className="mt-5 flex flex-wrap items-center gap-3 rounded-xl bg-white px-3 py-2.5 ring-1 ring-cream-line">
+            <button
+              type="button"
+              onClick={async () => {
+                setNotifyMsg('');
+                try {
+                  await notifyNewBean(draft.id);
+                  setNotifyMsg('入荷のお知らせを予約しました（10分以内に、この豆を見られる取引先へプッシュ通知が届きます）');
+                } catch (e) {
+                  setNotifyMsg(e.message);
+                }
+              }}
+              className="rounded-full bg-gold px-4 py-2 text-xs font-medium text-white"
+            >
+              🔔 入荷をお知らせ
+            </button>
+            <span className="text-xs text-ink-mute">{notifyMsg || '保存してから押してください。限定の豆は、見せる取引先にだけ届きます。'}</span>
+          </div>
+        )}
 
         {error && <p className="mt-4 text-sm text-rust">{error}</p>}
 

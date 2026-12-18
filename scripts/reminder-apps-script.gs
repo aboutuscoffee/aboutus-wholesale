@@ -1,28 +1,29 @@
 /**
- * ABOUT US COFFEE 卸：週次の発注リマインド（Google Apps Script）
+ * ABOUT US COFFEE 卸：取引先へのお知らせ（Google Apps Script）
  *
  * wholesale.aboutuscoffee@gmail.com でログインした状態で https://script.google.com を開き、
- * 新しいプロジェクトにこのファイルの中身を貼り付けて使います。
+ * プロジェクトにこのファイルの中身を貼り付けて使います（前の版があれば全部置き換え）。
  *
- * 毎週日曜 10:00（日本時間）に、今週（月曜0:00〜）まだ注文のない承認済み取引先へ
- * この Gmail からリマインドメールを送ります。注文済み・リマインドオフの取引先には送りません。
+ * ・毎週日曜 10:00（日本時間）：今週まだ注文のない取引先へ、発注リマインド（メール＋プッシュ通知）
+ * ・10分ごと：お知らせの予約表を見て送る
+ *     承認 → メール＋プッシュ通知／注文が「確認済み」「発送済み」 → メール＋プッシュ通知／新しい豆の入荷 → プッシュ通知
  *
  * 初回の設定：
  *  1. 左の歯車「プロジェクトの設定」→「スクリプト プロパティ」に
  *     REMINDER_SECRET ＝（Supabase の SQL 実行結果に出た reminder_secret）を追加
- *  2. 上の関数選択で sendTestToMe を選んで「実行」→ 権限を許可 → 自分宛てにテストメールが届くか確認
- *  3. 関数選択で setupWeeklyTrigger を選んで「実行」→ 毎週日曜10時の自動送信が登録される
+ *  2. 関数選択で sendTestToMe を選んで「実行」→ 権限を許可 → 自分宛てにテストメールが届くか確認
+ *  3. 関数選択で setupTriggers を選んで「実行」→ 毎週日曜10時と10分ごとの自動実行が登録される
  */
 
 const SUPABASE_URL = 'https://wejzwflqswvqepvhruic.supabase.co';
-// 公開用のキー（アプリにも入っているもの）。送り先の一覧は合言葉がないと取り出せない
+// 公開用のキー（アプリにも入っているもの）。宛先の取り出しや送信には合言葉が必要
 const SUPABASE_ANON_KEY = 'sb_publishable_HeLV55gA-UN9cLzAXrUQ1w_RCp-IMF5';
 const APP_URL = 'https://aboutuscoffee.github.io/aboutus-wholesale/';
 const SENDER_NAME = 'ABOUT US COFFEE';
 
-const SUBJECT = '【ABOUT US COFFEE】今週のご注文締め切りは日曜23:59です';
-
-function buildBody(shopName) {
+// ===== 文面 =====
+const REMINDER_SUBJECT = '【ABOUT US COFFEE】今週のご注文締め切りは日曜23:59です';
+function reminderBody(shopName) {
   return [
     `${shopName || 'お取引先'} 様`,
     '',
@@ -36,52 +37,147 @@ function buildBody(shopName) {
   ].join('\n');
 }
 
-// 今週まだ注文のない取引先を取得
-function fetchTargets() {
-  const secret = PropertiesService.getScriptProperties().getProperty('REMINDER_SECRET');
-  if (!secret) throw new Error('スクリプト プロパティに REMINDER_SECRET がありません');
-  const res = UrlFetchApp.fetch(`${SUPABASE_URL}/rest/v1/rpc/ws_reminder_targets`, {
+const APPROVED_SUBJECT = '【ABOUT US COFFEE】卸のお取引アカウントを承認しました';
+function approvedBody(shopName, email) {
+  return [
+    `${shopName || 'お取引先'} 様`,
+    '',
+    'このたびは ABOUT US COFFEE の卸売サイトにご登録いただき、ありがとうございます。',
+    'お取引アカウントの確認が完了し、ご利用いただけるようになりました。',
+    '',
+    '下記からログインすると、価格の確認とご注文ができます。',
+    APP_URL,
+    `ログイン用メールアドレス：${email}`,
+    '',
+    'ご不明な点は、このメールにご返信ください。',
+    '今後ともどうぞよろしくお願いいたします。',
+    '',
+    'ABOUT US COFFEE',
+  ].join('\n');
+}
+
+const STATUS_TEXT = {
+  confirmed: { subject: 'ご注文を確認しました', line: 'ご注文の内容を確認しました。発送の準備ができ次第、あらためてお知らせします。' },
+  shipped: { subject: 'ご注文の商品を発送しました', line: 'ご注文の商品を発送しました。到着まで今しばらくお待ちください。' },
+};
+function orderSubject(p) {
+  return `【ABOUT US COFFEE】${STATUS_TEXT[p.status].subject}（ご注文 #${p.order_no}）`;
+}
+function orderBody(shopName, p) {
+  return [
+    `${shopName || 'お取引先'} 様`,
+    '',
+    'いつもありがとうございます。ABOUT US COFFEE 卸担当です。',
+    `ご注文 #${p.order_no}（合計 ¥${Number(p.total).toLocaleString('ja-JP')}・税込）について、`,
+    STATUS_TEXT[p.status].line,
+    '',
+    'ご注文の内容は、マイページの「注文履歴」からご確認いただけます。',
+    APP_URL,
+    '',
+    'ABOUT US COFFEE',
+  ].join('\n');
+}
+
+// ===== Supabase との通信 =====
+function secret() {
+  const s = PropertiesService.getScriptProperties().getProperty('REMINDER_SECRET');
+  if (!s) throw new Error('スクリプト プロパティに REMINDER_SECRET がありません');
+  return s;
+}
+
+function rpc(name, body) {
+  const res = UrlFetchApp.fetch(`${SUPABASE_URL}/rest/v1/rpc/${name}`, {
     method: 'post',
     contentType: 'application/json',
     headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` },
-    payload: JSON.stringify({ p_secret: secret }),
+    payload: JSON.stringify(body),
     muteHttpExceptions: true,
   });
-  if (res.getResponseCode() !== 200) throw new Error(`取得に失敗: ${res.getContentText()}`);
-  return JSON.parse(res.getContentText());
+  if (res.getResponseCode() >= 300) throw new Error(`${name} に失敗: ${res.getContentText()}`);
+  const text = res.getContentText();
+  return text ? JSON.parse(text) : null;
 }
 
-// 毎週日曜10時に自動で実行される本体
+// プッシュ通知（Edge Function ws-push）。失敗してもメールは送れるよう、エラーは記録だけ
+function push(customerIds, title, body) {
+  if (!customerIds.length) return;
+  try {
+    const res = UrlFetchApp.fetch(`${SUPABASE_URL}/functions/v1/ws-push`, {
+      method: 'post',
+      contentType: 'application/json',
+      headers: { apikey: SUPABASE_ANON_KEY },
+      payload: JSON.stringify({ secret: secret(), customer_ids: customerIds, title, body, url: APP_URL }),
+      muteHttpExceptions: true,
+    });
+    console.log(`プッシュ通知: ${res.getContentText()}`);
+  } catch (e) {
+    console.log(`プッシュ通知の送信に失敗: ${e}`);
+  }
+}
+
+function mail(to, subject, body) {
+  GmailApp.sendEmail(to, subject, body, { name: SENDER_NAME });
+}
+
+// ===== 毎週日曜10時：発注リマインド =====
 function sendWeeklyReminder() {
-  const targets = fetchTargets();
-  targets.forEach((t) => {
-    GmailApp.sendEmail(t.email, SUBJECT, buildBody(t.shop_name), { name: SENDER_NAME });
-  });
+  const targets = rpc('ws_reminder_targets', { p_secret: secret() });
+  targets.forEach((t) => mail(t.email, REMINDER_SUBJECT, reminderBody(t.shop_name)));
+  push(targets.map((t) => t.customer_id), '今週のご注文締め切りは日曜23:59です', '今週分のご注文はお済みですか？');
   console.log(`リマインド送信: ${targets.length}件 ${targets.map((t) => t.shop_name).join(', ')}`);
 }
 
-// テスト：取引先には送らず、このGmail自身に「今送るとしたら誰に送るか」と文面見本を送る
+// ===== 10分ごと：お知らせの予約表を処理 =====
+function processNotifications() {
+  const items = rpc('ws_notify_pending', { p_secret: secret() });
+  const done = [];
+  items.forEach((it) => {
+    const rcpt = it.recipients || [];
+    const ids = rcpt.map((r) => r.customer_id);
+    if (it.kind === 'approved') {
+      rcpt.forEach((r) => mail(r.email, APPROVED_SUBJECT, approvedBody(r.shop_name, r.email)));
+      push(ids, 'お取引アカウントを承認しました', 'ログインすると、価格の確認とご注文ができます');
+    } else if (it.kind === 'order_status' && STATUS_TEXT[it.payload.status]) {
+      rcpt.forEach((r) => mail(r.email, orderSubject(it.payload), orderBody(r.shop_name, it.payload)));
+      push(ids, `${STATUS_TEXT[it.payload.status].subject}（#${it.payload.order_no}）`, 'マイページの注文履歴からご確認いただけます');
+    } else if (it.kind === 'new_bean') {
+      push(ids, '新しい豆が入荷しました', `${it.payload.country ? `${it.payload.country}｜` : ''}${it.payload.name}`);
+    }
+    done.push(it.id);
+  });
+  if (done.length) rpc('ws_notify_done', { p_secret: secret(), p_ids: done });
+  if (done.length) console.log(`お知らせ処理: ${done.length}件`);
+}
+
+// ===== テスト：取引先には送らず、このGmail自身に「今送るとしたら」の内容を送る =====
 function sendTestToMe() {
   const me = Session.getActiveUser().getEmail();
-  const targets = fetchTargets();
+  const targets = rpc('ws_reminder_targets', { p_secret: secret() });
+  const pending = rpc('ws_notify_pending', { p_secret: secret() });
   const list = targets.length ? targets.map((t) => `・${t.shop_name}（${t.email}）`).join('\n') : '（今週は全員注文済み、または対象なし）';
-  GmailApp.sendEmail(
+  mail(
     me,
-    `[テスト] ${SUBJECT}`,
-    `今送ると、次の${targets.length}件に届きます。\n${list}\n\n―――― 文面の見本 ――――\n\n${buildBody('〇〇（店名）')}`,
-    { name: SENDER_NAME },
+    `[テスト] ${REMINDER_SUBJECT}`,
+    [
+      `日曜のリマインドを今送ると、次の${targets.length}件に届きます。`,
+      list,
+      '',
+      `未送信のお知らせ：${pending.length}件`,
+      '',
+      '―――― リマインドの文面 ――――',
+      reminderBody('〇〇（店名）'),
+      '',
+      '―――― 承認の文面 ――――',
+      approvedBody('〇〇（店名）', 'example@example.com'),
+    ].join('\n'),
   );
 }
 
-// 毎週日曜10時（日本時間）の自動実行を登録（何度実行しても1つだけになる）
-function setupWeeklyTrigger() {
+// ===== 自動実行の登録（何度実行しても重複しない） =====
+function setupTriggers() {
   ScriptApp.getProjectTriggers()
-    .filter((tr) => tr.getHandlerFunction() === 'sendWeeklyReminder')
+    .filter((tr) => ['sendWeeklyReminder', 'processNotifications'].includes(tr.getHandlerFunction()))
     .forEach((tr) => ScriptApp.deleteTrigger(tr));
-  ScriptApp.newTrigger('sendWeeklyReminder')
-    .timeBased()
-    .onWeekDay(ScriptApp.WeekDay.SUNDAY)
-    .atHour(10)
-    .inTimezone('Asia/Tokyo')
-    .create();
+  ScriptApp.newTrigger('sendWeeklyReminder').timeBased().onWeekDay(ScriptApp.WeekDay.SUNDAY).atHour(10).inTimezone('Asia/Tokyo').create();
+  ScriptApp.newTrigger('processNotifications').timeBased().everyMinutes(10).create();
 }
