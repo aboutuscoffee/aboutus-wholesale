@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { yen } from '../i18n';
 import { downloadYamatoCsv, shipperReady } from '../lib/yamatoCsv';
 import { updateOrder } from '../lib/db';
+import { deliveryNoteHtml, openDocument } from '../lib/documents';
 
 // 週の区切り：月曜 0:00 〜 日曜 23:59（日曜23:59締め）
 function weekStart(date) {
@@ -19,7 +20,7 @@ const KG = { wholesale: 1, sh400: 0.4 };
 const orderKg = (o) => o.items.reduce((s, i) => s + (KG[i.option] ?? 0) * i.qty, 0);
 const kgText = (kg) => `${Math.round(kg * 10) / 10}kg`;
 
-export default function WeeklySummary({ t, orders, customers, onOrdersChange }) {
+export default function WeeklySummary({ t, seller = {}, orders, customers, onOrdersChange }) {
   const now = new Date();
   // 月曜に開いたときは、締め切ったばかりの先週を表示
   const [start, setStart] = useState(() => {
@@ -67,6 +68,30 @@ export default function WeeklySummary({ t, orders, customers, onOrdersChange }) 
     return [...map.values()].sort((a, b) => b.qty * (KG[b.option] ?? 0) - a.qty * (KG[a.option] ?? 0));
   }, [weekOrders]);
 
+  // 焙煎表：豆ごとに、どの取引先へ何個（何kg）か
+  const roast = useMemo(() => {
+    const shops = [...new Map(weekOrders.map((o) => [o.customer_id, o.shipping?.shipping_name || o.shipping?.shop_name || '—'])).entries()];
+    const rowsMap = new Map();
+    for (const o of weekOrders) {
+      for (const i of o.items) {
+        const key = `${i.bean_id}::${i.option}`;
+        const row = rowsMap.get(key) ?? { name: i.name, option: i.option, by: {}, qty: 0 };
+        row.by[o.customer_id] = (row.by[o.customer_id] ?? 0) + i.qty;
+        row.qty += i.qty;
+        rowsMap.set(key, row);
+      }
+    }
+    const rows = [...rowsMap.values()].sort((a, b) => b.qty * (KG[b.option] ?? 0) - a.qty * (KG[a.option] ?? 0));
+    return { shops, rows };
+  }, [weekOrders]);
+
+  const printRoast = () => {
+    const esc = (x) => String(x ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const head = roast.shops.map(([, n]) => `<th>${esc(n)}</th>`).join('');
+    const body = roast.rows.map((r) => `<tr><td>${esc(r.name)}<br><small>${r.option === 'sh400' ? 'Strong Hold 400g' : '1kg'}</small></td>${roast.shops.map(([id]) => `<td class="n">${r.by[id] ?? ''}</td>`).join('')}<td class="n"><b>${r.qty}</b></td><td class="n"><b>${kgText(r.qty * (KG[r.option] ?? 0))}</b></td></tr>`).join('');
+    openDocument(`<!doctype html><html lang="ja"><head><meta charset="utf-8"><title>焙煎表</title><style>@page{size:A4 landscape;margin:12mm}body{font-family:"Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif;font-size:10pt}h1{font-size:15pt}table{border-collapse:collapse;width:100%}th,td{border:1px solid #999;padding:4px 6px}th{background:#f1ede7}.n{text-align:right}small{color:#666}</style></head><body><h1>焙煎表　${md(start)} 〜 ${md(addDays(end, -1))}</h1><table><thead><tr><th>豆</th>${head}<th>合計</th><th>量</th></tr></thead><tbody>${body}</tbody></table></body></html>`);
+  };
+
   const total = weekOrders.reduce((s, o) => s + o.total, 0);
   const totalKg = weekOrders.reduce((s, o) => s + orderKg(o), 0);
 
@@ -78,7 +103,7 @@ export default function WeeklySummary({ t, orders, customers, onOrdersChange }) 
     if (markShipped) {
       try {
         const updated = [];
-        for (const o of weekOrders.filter((x) => x.status !== 'shipped')) updated.push(await updateOrder(o.id, { status: 'shipped' }));
+        for (const o of weekOrders.filter((x) => x.status !== 'shipped')) updated.push(await updateOrder(o.id, { status: 'shipped', delivery_note_html: deliveryNoteHtml(o, seller) }));
         onOrdersChange(updated);
         setMsg(`CSVを出力し、${updated.length}件を「発送済み」にしました`);
       } catch (e) {
@@ -131,6 +156,37 @@ export default function WeeklySummary({ t, orders, customers, onOrdersChange }) 
           </ul>
         )}
       </section>
+
+      {roast.rows.length > 0 && (
+        <section>
+          <div className="mb-2 flex items-center justify-between">
+            <h3 className="text-sm font-medium">焙煎表（豆 × 取引先）</h3>
+            <button type="button" onClick={printRoast} className="rounded-full px-3 py-1 text-xs ring-1 ring-cream-line">表示・印刷</button>
+          </div>
+          <div className="overflow-x-auto rounded-xl bg-white ring-1 ring-cream-line">
+            <table className="w-full whitespace-nowrap text-sm">
+              <thead className="bg-cream text-[11px] text-ink-mute">
+                <tr>
+                  <th className="px-3 py-2 text-left font-normal">豆</th>
+                  {roast.shops.map(([id, n]) => <th key={id} className="px-3 py-2 text-right font-normal">{n}</th>)}
+                  <th className="px-3 py-2 text-right font-normal">合計</th>
+                  <th className="px-3 py-2 text-right font-normal">量</th>
+                </tr>
+              </thead>
+              <tbody>
+                {roast.rows.map((r) => (
+                  <tr key={`${r.name}${r.option}`} className="border-t border-cream-line/60">
+                    <td className="px-3 py-2">{r.name}<span className="ml-1 text-xs text-ink-mute">{r.option === 'sh400' ? 'SH 400g' : '1kg'}</span></td>
+                    {roast.shops.map(([id]) => <td key={id} className="px-3 py-2 text-right">{r.by[id] ?? ''}</td>)}
+                    <td className="px-3 py-2 text-right font-semibold">{r.qty}</td>
+                    <td className="px-3 py-2 text-right font-semibold">{kgText(r.qty * (KG[r.option] ?? 0))}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
 
       {beanTotals.length > 0 && (
         <section>

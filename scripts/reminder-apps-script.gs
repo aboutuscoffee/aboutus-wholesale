@@ -6,7 +6,8 @@
  *
  * ・毎週日曜 10:00（日本時間）：今週まだ注文のない取引先へ、発注リマインド（メール＋プッシュ通知）
  * ・10分ごと：お知らせの予約表を見て送る
- *     承認 → メール＋プッシュ通知／注文が「確認済み」「発送済み」 → メール＋プッシュ通知／新しい豆の入荷 → プッシュ通知
+ *     承認 → メール＋プッシュ通知／注文が「確認済み」「発送済み」 → メール＋プッシュ通知（発送済みは納品書PDFを添付）
+ *     請求書の発行 → 請求書PDFを添付したメール＋プッシュ通知／新しい豆の入荷 → プッシュ通知
  *
  * 初回の設定：
  *  1. 左の歯車「プロジェクトの設定」→「スクリプト プロパティ」に
@@ -117,8 +118,36 @@ function push(customerIds, title, body) {
   }
 }
 
-function mail(to, subject, body) {
-  GmailApp.sendEmail(to, subject, body, { name: SENDER_NAME });
+function mail(to, subject, body, attachments) {
+  GmailApp.sendEmail(to, subject, body, { name: SENDER_NAME, attachments: attachments || [] });
+}
+
+// アプリで作った書類（HTML）をPDFにする
+function toPdf(html, fileName) {
+  if (!html) return [];
+  return [Utilities.newBlob(html, 'text/html', 'document.html').getAs('application/pdf').setName(fileName)];
+}
+
+function invoiceSubject(p) {
+  const [y, m] = String(p.period).split('-');
+  return `【ABOUT US COFFEE】${y}年${Number(m)}月分 ご請求書（${p.invoice_no}）`;
+}
+function invoiceBody(shopName, p) {
+  const [y, m] = String(p.period).split('-');
+  return [
+    `${shopName || 'お取引先'} 様`,
+    '',
+    'いつもありがとうございます。ABOUT US COFFEE 卸担当です。',
+    `${y}年${Number(m)}月分のご請求書をお送りします（PDFを添付しています）。`,
+    '',
+    `ご請求金額：¥${Number(p.total).toLocaleString('ja-JP')}（税込）`,
+    p.due_date ? `お支払期限：${String(p.due_date).replace(/-/g, '/')}` : '',
+    '',
+    'ご不明な点は、このメールにご返信ください。',
+    '今後ともどうぞよろしくお願いいたします。',
+    '',
+    'ABOUT US COFFEE',
+  ].join('\n');
 }
 
 // ===== 毎週日曜10時：発注リマインド =====
@@ -140,8 +169,13 @@ function processNotifications() {
       rcpt.forEach((r) => mail(r.email, APPROVED_SUBJECT, approvedBody(r.shop_name, r.email)));
       push(ids, 'お取引アカウントを承認しました', 'ログインすると、価格の確認とご注文ができます');
     } else if (it.kind === 'order_status' && STATUS_TEXT[it.payload.status]) {
-      rcpt.forEach((r) => mail(r.email, orderSubject(it.payload), orderBody(r.shop_name, it.payload)));
+      const files = it.payload.status === 'shipped' ? toPdf(it.document_html, `納品書_${it.payload.order_no}.pdf`) : [];
+      rcpt.forEach((r) => mail(r.email, orderSubject(it.payload), orderBody(r.shop_name, it.payload) + (files.length ? '\n\n※納品書を添付しています。' : ''), files));
       push(ids, `${STATUS_TEXT[it.payload.status].subject}（#${it.payload.order_no}）`, 'マイページの注文履歴からご確認いただけます');
+    } else if (it.kind === 'invoice') {
+      const files = toPdf(it.document_html, `請求書_${it.payload.invoice_no}.pdf`);
+      rcpt.forEach((r) => mail(r.email, invoiceSubject(it.payload), invoiceBody(r.shop_name, it.payload), files));
+      push(ids, 'ご請求書をお送りしました', `${it.payload.invoice_no}（メールをご確認ください）`);
     } else if (it.kind === 'new_bean') {
       push(ids, '新しい豆が入荷しました', `${it.payload.country ? `${it.payload.country}｜` : ''}${it.payload.name}`);
     }

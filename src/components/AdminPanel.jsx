@@ -1,15 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
-import { fetchAdminCustomerTiers, fetchBeanAccess, fetchCustomerPrices, fetchCustomers, fetchOrders, fetchResetRequests, fetchTiers, markResetHandled, saveCustomerPrices, saveTiers, sendPasswordResetEmail, setBeanAccess, updateCustomer, updateOrder } from '../lib/db';
+import { fetchDocSettings, saveDocSettings, fetchAdminCustomerTiers, fetchBeanAccess, fetchCustomerPrices, fetchCustomers, fetchOrders, fetchResetRequests, fetchTiers, markResetHandled, saveCustomerPrices, saveTiers, sendPasswordResetEmail, setBeanAccess, updateCustomer, updateOrder } from '../lib/db';
 import { yen } from '../i18n';
 import { OrderItems, STATUS_STYLE } from './AccountPanel';
 import WeeklySummary from './WeeklySummary';
+import InvoicesTab from './InvoicesTab';
+import { deliveryNoteHtml, openDocument, PAYMENT_TERMS } from '../lib/documents';
 
 const input = 'w-full rounded-xl border border-cream-line bg-white px-3 py-2 text-sm text-ink';
 const ORDER_STATUSES = ['received', 'confirmed', 'shipped', 'cancelled'];
 const CUSTOMER_STATUS = { pending: '承認待ち', approved: '承認済み', suspended: '停止中' };
 const CUSTOMER_STYLE = { pending: 'bg-gold/15 text-gold', approved: 'bg-[#e8f0e3] text-[#4c6b44]', suspended: 'bg-cream-deep text-ink-mute' };
 
-function OrderCard({ order, customer, t, onChange }) {
+function OrderCard({ order, customer, seller, t, onChange }) {
   const [open, setOpen] = useState(order.status === 'received');
   const [note, setNote] = useState(order.admin_note);
   const s = order.shipping ?? {};
@@ -45,8 +47,9 @@ function OrderCard({ order, customer, t, onChange }) {
             {order.note && <div className="mt-1 whitespace-pre-line">備考: {order.note}</div>}
           </div>
           <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={() => openDocument(order.delivery_note_html || deliveryNoteHtml(order, seller))} className="rounded-full px-3 py-1 text-xs ring-1 ring-sea/60 text-sea-deep">納品書を表示・印刷</button>
             {ORDER_STATUSES.map((st) => (
-              <button key={st} type="button" onClick={() => set({ status: st })} className={`rounded-full px-3 py-1 text-xs ring-1 ${order.status === st ? 'bg-ink text-white ring-ink' : 'ring-cream-line hover:ring-ink'}`}>
+              <button key={st} type="button" onClick={() => set(st === 'shipped' ? { status: st, delivery_note_html: deliveryNoteHtml(order, seller) } : { status: st })} className={`rounded-full px-3 py-1 text-xs ring-1 ${order.status === st ? 'bg-ink text-white ring-ink' : 'ring-cream-line hover:ring-ink'}`}>
                 {t.orderStatus[st]}
               </button>
             ))}
@@ -156,6 +159,18 @@ function CustomerDetail({ customer, beans, orders, tiers, tierInfo, t, onChange,
         <span className="text-xs text-ink-mute">（日曜10時、その週まだ注文がないときだけ届きます）</span>
       </label>
 
+      <label className="flex flex-wrap items-center gap-2 rounded-xl bg-white px-3 py-2.5 text-sm ring-1 ring-cream-line">
+        支払条件
+        <select className="rounded-lg border border-cream-line px-2 py-1 text-sm" value={draft.payment_terms?.type ?? 'next_month_end'} onChange={(e) => save({ payment_terms: { ...draft.payment_terms, type: e.target.value } })}>
+          {PAYMENT_TERMS.map((p) => <option key={p.type} value={p.type}>{p.label}</option>)}
+        </select>
+        {draft.payment_terms?.type === 'next_month_day' && (
+          <span className="flex items-center gap-1">翌月
+            <input type="number" min="1" max="28" className="w-16 rounded-lg border border-cream-line px-2 py-1 text-sm" value={draft.payment_terms?.day ?? 15} onChange={(e) => save({ payment_terms: { type: 'next_month_day', day: Number(e.target.value) || 15 } })} />日
+          </span>
+        )}
+      </label>
+
       <section className="grid gap-2.5 sm:grid-cols-2">
         <div className="text-xs text-ink-mute sm:col-span-2">メール: {draft.email}　登録日: {new Date(draft.created_at).toLocaleDateString('ja-JP')}</div>
         <input className={input} placeholder="店舗名・会社名" {...field('shop_name')} />
@@ -246,6 +261,42 @@ function CustomerDetail({ customer, beans, orders, tiers, tierInfo, t, onChange,
   );
 }
 
+// 納品書・請求書に載せる店の情報・インボイス登録番号・振込先
+function DocSettings({ seller, onSaved }) {
+  const [draft, setDraft] = useState(seller);
+  const [msg, setMsg] = useState('');
+  useEffect(() => setDraft(seller), [seller]);
+  const field = (k) => ({ value: draft[k] ?? '', onChange: (e) => setDraft((d) => ({ ...d, [k]: e.target.value })) });
+  const save = async () => {
+    setMsg('');
+    try {
+      await saveDocSettings(draft);
+      onSaved(draft);
+      setMsg('保存しました');
+    } catch (e) {
+      setMsg(e.message);
+    }
+  };
+  const input = 'mt-1 w-full rounded-lg border border-cream-line bg-white px-3 py-2 text-sm';
+  return (
+    <div className="space-y-3">
+      <p className="text-sm text-ink-soft">納品書・請求書に載る情報です。ここは管理者だけが見られます（公開ページには出ません）。</p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="text-xs text-ink-soft">店名<input className={input} {...field('name')} /></label>
+        <label className="text-xs text-ink-soft">インボイス登録番号（T＋13桁）<input className={input} placeholder="T1234567890123" {...field('registration_no')} /></label>
+        <label className="text-xs text-ink-soft">郵便番号<input className={input} {...field('postal')} /></label>
+        <label className="text-xs text-ink-soft">住所<input className={input} {...field('address')} /></label>
+        <label className="text-xs text-ink-soft">電話番号<input className={input} {...field('phone')} /></label>
+        <label className="text-xs text-ink-soft">メール<input className={input} {...field('email')} /></label>
+        <label className="text-xs text-ink-soft sm:col-span-2">お振込先（請求書に載ります）<textarea rows={3} className={input} placeholder="例：〇〇銀行 〇〇支店 普通 1234567 名義 〇〇" {...field('bank')} /></label>
+        <label className="text-xs text-ink-soft sm:col-span-2">請求書の備考（毎回載せたい文言があれば）<textarea rows={2} className={input} {...field('invoice_note')} /></label>
+      </div>
+      {msg && <p className="text-sm text-sea-deep">{msg}</p>}
+      <button type="button" onClick={save} className="rounded-full bg-ink px-5 py-2.5 text-sm text-white">保存</button>
+    </div>
+  );
+}
+
 // ランクの名前と、前月の発注量の下限kgを設定する
 function TierSettings({ tiers, onSaved }) {
   const [draft, setDraft] = useState(tiers);
@@ -297,6 +348,7 @@ export default function AdminPanel({ t, beans, onClose, onPendingCount }) {
   const [notice, setNotice] = useState('');
   const [tiers, setTiers] = useState([]);
   const [tierInfo, setTierInfo] = useState({});
+  const [seller, setSeller] = useState({ name: 'ABOUT US COFFEE' });
 
   useEffect(() => {
     Promise.all([fetchOrders(), fetchCustomers(), fetchResetRequests()])
@@ -304,6 +356,7 @@ export default function AdminPanel({ t, beans, onClose, onPendingCount }) {
       .catch((e) => setError(e.message));
     fetchTiers().then(setTiers).catch(() => {});
     fetchAdminCustomerTiers().then(setTierInfo).catch(() => {});
+    fetchDocSettings().then(setSeller).catch(() => {});
   }, []);
 
   // パスワード再設定の依頼：登録済みのメールか・店名が一致するかを見て、本人確認できたら再設定メールを送る
@@ -335,7 +388,7 @@ export default function AdminPanel({ t, beans, onClose, onPendingCount }) {
           <button type="button" onClick={onClose} aria-label={t.close} className="flex h-9 w-9 items-center justify-center rounded-full text-xl hover:bg-cream-deep">×</button>
         </header>
         <div className="no-scrollbar flex gap-1 overflow-x-auto whitespace-nowrap border-b border-cream-line px-5 pt-3 text-sm">
-          {[['orders', `注文${newOrders ? `（新着 ${newOrders}）` : ''}`], ['weekly', '週ごとの集計・発送CSV'], ['tiers', 'ランク設定'], ['customers', `取引先${pending ? `（対応待ち ${pending}）` : ''}`]].map(([k, label]) => (
+          {[['orders', `注文${newOrders ? `（新着 ${newOrders}）` : ''}`], ['weekly', '週ごとの集計・発送CSV'], ['invoices', '請求書'], ['tiers', 'ランク設定'], ['docs', '書類の設定'], ['customers', `取引先${pending ? `（対応待ち ${pending}）` : ''}`]].map(([k, label]) => (
             <button key={k} type="button" onClick={() => { setTab(k); setSelected(null); }} className={`-mb-px border-b-2 px-3 py-2 ${tab === k ? 'border-ink font-medium' : 'border-transparent text-ink-mute'}`}>{label}</button>
           ))}
         </div>
@@ -344,10 +397,13 @@ export default function AdminPanel({ t, beans, onClose, onPendingCount }) {
           {error && <p className="mb-3 text-sm text-rust">{error}</p>}
 
           {tab === 'tiers' && <TierSettings tiers={tiers} onSaved={setTiers} />}
+          {tab === 'docs' && <DocSettings seller={seller} onSaved={setSeller} />}
+          {tab === 'invoices' && <InvoicesTab customers={customers} orders={orders} seller={seller} />}
 
           {tab === 'weekly' && (
             <WeeklySummary
               t={t}
+              seller={seller}
               orders={orders}
               customers={customers}
               onOrdersChange={(updated) => setOrders((list) => list.map((x) => updated.find((u) => u.id === x.id) ?? x))}
@@ -364,7 +420,7 @@ export default function AdminPanel({ t, beans, onClose, onPendingCount }) {
               {shownOrders.length === 0 ? <p className="py-10 text-center text-sm text-ink-mute">該当する注文はありません</p> : (
                 <ul className="space-y-2">
                   {shownOrders.map((o) => (
-                    <OrderCard key={o.id} order={o} customer={byId[o.customer_id]} t={t} onChange={(u) => setOrders((list) => list.map((x) => (x.id === u.id ? u : x)))} />
+                    <OrderCard key={o.id} order={o} customer={byId[o.customer_id]} seller={seller} t={t} onChange={(u) => setOrders((list) => list.map((x) => (x.id === u.id ? u : x)))} />
                   ))}
                 </ul>
               )}

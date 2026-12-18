@@ -281,3 +281,52 @@ export async function fetchAdminCustomerTiers() {
   if (error) throw new Error(error.message);
   return Object.fromEntries((data ?? []).map((r) => [r.customer_id, r]));
 }
+
+// ===== 書類（納品書・請求書） =====
+const DOC_DEFAULT = { name: 'ABOUT US COFFEE', postal: '', address: '', phone: '', email: '', registration_no: '', bank: '', invoice_note: '' };
+
+// 書類に載せる店の情報・登録番号・振込先（管理者だけが読める設定）
+export async function fetchDocSettings() {
+  const { data, error } = await supabase.from('ws_settings').select('value').eq('key', 'documents').maybeSingle();
+  if (error) throw new Error(error.message);
+  try {
+    return { ...DOC_DEFAULT, ...(data ? JSON.parse(data.value) : {}) };
+  } catch {
+    return DOC_DEFAULT;
+  }
+}
+
+export async function saveDocSettings(settings) {
+  const { error } = await supabase.from('ws_settings').upsert({ key: 'documents', value: JSON.stringify(settings) });
+  if (error) throw new Error(error.message);
+}
+
+export async function fetchInvoices(period) {
+  let q = supabase.from('ws_invoices').select('*').order('created_at');
+  if (period) q = q.eq('period', period);
+  const { data, error } = await q;
+  if (error) throw new Error(error.message);
+  return data ?? [];
+}
+
+// 請求書の下書きを保存（同じ取引先・同じ月は上書き）
+export async function saveInvoiceDraft(draft) {
+  const row = { ...draft };
+  if (!row.invoice_no) {
+    const { data, error } = await supabase.rpc('ws_next_invoice_no', { p_period: draft.period });
+    if (error) throw new Error(error.message);
+    row.invoice_no = data;
+  }
+  const { data, error } = await supabase.from('ws_invoices').upsert(row, { onConflict: 'customer_id,period' }).select().single();
+  if (error) throw new Error(error.message);
+  return data;
+}
+
+// 確認済みの請求書を発行（発行時の書類を保存し、Apps Script がPDFにしてメール送信）
+export async function issueInvoice(id, html) {
+  const { data, error } = await supabase.from('ws_invoices')
+    .update({ status: 'issued', html, issued_at: new Date().toISOString() })
+    .eq('id', id).select().single();
+  if (error) throw new Error(error.message);
+  return data;
+}
