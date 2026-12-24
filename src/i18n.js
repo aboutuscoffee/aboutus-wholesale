@@ -50,6 +50,22 @@ const dict = {
     option: 'ご注文形態',
     qty: '数量',
     sample: 'サンプルあり',
+    sampleReq: {
+      badge: 'サンプル請求OK',
+      title: 'サンプル請求',
+      memberOnly: '取引先限定',
+      lead: (size) => `オンラインストアの ${size} を、オンライン価格の30%OFFでお試しいただけます。`,
+      online: 'オンライン価格',
+      off: '30%OFF',
+      inclTax: '税込',
+      add: 'サンプルをカートに追加',
+      added: 'カートに入っています',
+      limit: '1回のご注文につき1つの豆で1袋まで。卸のご注文と一緒にお届けします。',
+      guest: 'この豆はオンラインストアの最小サイズを30%OFFでサンプル請求できます（取引先登録後）。',
+      cartLabel: (size) => `${size}（オンライン価格30%OFF）`,
+      cartPrice: (online, incl) => `オンライン ${online} → ${incl}（税込）`,
+      filter: 'サンプル請求できる豆',
+    },
     infoCard: 'インフォメーションカード有り',
     card: {
       label: 'インフォメーションカード',
@@ -192,6 +208,7 @@ const dict = {
     options: {
       wholesale: '焙煎豆 1kg',
       sh400: 'Strong Hold 400g 焙煎（オプション）',
+      sample: 'サンプル',
     },
   },
   en: {
@@ -245,6 +262,22 @@ const dict = {
     option: 'Format',
     qty: 'Qty',
     sample: 'Sample available',
+    sampleReq: {
+      badge: 'Sample OK',
+      title: 'Request a sample',
+      memberOnly: 'Wholesale accounts',
+      lead: (size) => `Try the ${size} bag from our online store at 30% off the online price.`,
+      online: 'Online price',
+      off: '30% OFF',
+      inclTax: 'incl. tax',
+      add: 'Add sample to cart',
+      added: 'In your cart',
+      limit: 'One bag per coffee per order. Shipped together with your wholesale order.',
+      guest: 'Wholesale accounts can request the smallest online size of this coffee at 30% off.',
+      cartLabel: (size) => `Sample ${size} (30% off online price)`,
+      cartPrice: (online, incl) => `Online ${online} → ${incl} (incl. tax)`,
+      filter: 'Samples available',
+    },
     infoCard: 'Info card available',
     card: {
       label: 'Info card',
@@ -387,6 +420,7 @@ const dict = {
     options: {
       wholesale: 'Roasted 1kg',
       sh400: 'Strong Hold roast 400g (option)',
+      sample: 'Sample',
     },
   },
 };

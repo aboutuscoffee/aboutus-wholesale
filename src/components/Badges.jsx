@@ -67,7 +67,10 @@ export function LabelBadges({ bean, media, t, soldOut, compact = false }) {
         </span>
       ))}
       {!compact && bean.infoCard && <InfoCardBadge t={t} />}
-      {!compact && media?.sample_available && (
+      {!compact && bean.online && (
+        <span className="rounded-full bg-sea-pale px-2.5 py-0.5 text-[11px] font-medium text-sea-deep ring-1 ring-sea/40">{t.sampleReq.badge}</span>
+      )}
+      {!compact && !bean.online && media?.sample_available && (
         <span className="rounded-full bg-white/90 px-2.5 py-0.5 text-[11px] font-medium text-ink ring-1 ring-cream-line">{t.sample}</span>
       )}
     </>

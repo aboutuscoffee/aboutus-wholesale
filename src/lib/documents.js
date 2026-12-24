@@ -4,6 +4,7 @@
 
 export const TAX_RATE = 0.08;
 const OPTION_LABEL = { wholesale: '焙煎豆 1kg', sh400: 'Strong Hold焙煎 400g' };
+const optionLabel = (i) => (i.option === 'sample' ? `サンプル ${i.variant ?? ''}・オンライン価格30%OFF` : OPTION_LABEL[i.option] ?? i.option);
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const yen = (n) => `¥${Math.round(n ?? 0).toLocaleString('ja-JP')}`;
@@ -74,7 +75,7 @@ function toName(shipping) {
 
 function itemRows(items) {
   return items.map((i) => `<tr>
-    <td>${esc(i.name)} <span style="color:#666">（${esc(OPTION_LABEL[i.option] ?? i.option)}）</span> ※</td>
+    <td>${esc(i.name)} <span style="color:#666">（${esc(optionLabel(i))}）</span> ※</td>
     <td class="num">${i.qty}</td>
     <td class="num">${yen(i.unit_price)}</td>
     <td class="num">${yen(i.amount)}</td>

@@ -6,6 +6,7 @@ import { optionsFor, yen } from '../i18n';
 import StrongHoldOption from './StrongHoldOption';
 import LockedPrice from './LockedPrice';
 import CardChoice from './CardChoice';
+import SampleRequest from './SampleRequest';
 
 function Spec({ label, value }) {
   if (!value) return null;
@@ -17,7 +18,7 @@ function Spec({ label, value }) {
   );
 }
 
-export default function BeanDetail({ bean, media, t, lang, onClose, onAdd }) {
+export default function BeanDetail({ bean, media, t, lang, onClose, onAdd, sampleInCart }) {
   const all = optionsFor(bean);
   const [option, setOption] = useState(all[0]?.id ?? '');
   const [qty, setQty] = useState(1);
@@ -138,6 +139,7 @@ export default function BeanDetail({ bean, media, t, lang, onClose, onAdd }) {
               <div className="mt-6 space-y-3">
                 <StrongHoldOption bean={bean} t={t} soldOut={soldOut} />
                 <LockedPrice t={t} pending={bean.pending} size="lg" />
+                <SampleRequest bean={bean} t={t} />
               </div>
             ) : (
             <>
@@ -155,6 +157,8 @@ export default function BeanDetail({ bean, media, t, lang, onClose, onAdd }) {
                 </tbody>
               </table>
             </div>
+
+            <SampleRequest bean={bean} t={t} inCart={sampleInCart} soldOut={soldOut} onAdd={() => onAdd(bean, 'sample', 1)} />
 
             {bean.sh400 && (
               <div className="mt-3">

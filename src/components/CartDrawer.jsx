@@ -6,6 +6,7 @@ import CardChoice from './CardChoice';
 import { safeSetItem } from '../lib/storageGuard';
 
 const FORM_KEY = 'ws-order-form';
+const lang1 = (t) => (t.options.sample === 'Sample' ? 'bag (max 1)' : '袋（1袋まで）');
 
 function loadForm() {
   try {
@@ -74,7 +75,7 @@ export default function CartDrawer({ open, items, t, account, onAuth, onOrdered,
     const lines = [
       `${SHOP_NAME} ${t.orderSubject.replace(/[【】[\]]/g, '').trim()}`,
       '',
-      ...items.map((i) => `・${i.title}\n  ${t.options[i.option]} × ${i.qty}  ${yen(i.price * i.qty)}${i.hasInfoCard ? `\n${cardText(i)}` : ''}`),
+      ...items.map((i) => `・${i.title}\n  ${i.sample ? t.sampleReq.cartLabel(i.sample.label) : t.options[i.option]} × ${i.qty}  ${yen(i.price * i.qty)}${i.hasInfoCard ? `\n${cardText(i)}` : ''}`),
       '',
       `${t.subtotal}: ${yen(subtotal)}`,
       `${t.tax}: ${yen(tax)}`,
@@ -136,16 +137,30 @@ export default function CartDrawer({ open, items, t, account, onAuth, onOrdered,
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <div className="font-serif text-lg font-semibold leading-snug">{i.title}</div>
-                      <div className="text-xs text-ink-mute">{t.options[i.option]} · {yen(i.price)}</div>
+                      {i.sample ? (
+                        <>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs">
+                            <span className="rounded-full bg-sea-deep px-2 py-0.5 text-[10px] font-medium text-white">{t.options.sample}</span>
+                            <span className="text-ink-soft">{t.sampleReq.cartLabel(i.sample.label)}</span>
+                          </div>
+                          <div className="mt-0.5 text-[11px] text-ink-mute">{t.sampleReq.cartPrice(yen(i.sample.online), yen(i.sample.inclTax))} · {yen(i.price)} {t.exTax}</div>
+                        </>
+                      ) : (
+                        <div className="text-xs text-ink-mute">{t.options[i.option]} · {yen(i.price)}</div>
+                      )}
                     </div>
                     <button type="button" onClick={() => onRemove(i.id)} className="shrink-0 text-xs text-ink-mute underline hover:text-rust">{t.remove}</button>
                   </div>
                   <div className="mt-3 flex items-center justify-between">
+                    {i.sample ? (
+                      <span className="text-xs text-ink-mute">1 {lang1(t)}</span>
+                    ) : (
                     <div className="flex items-center rounded-full ring-1 ring-cream-line">
                       <button type="button" onClick={() => onQty(i.id, i.qty - 1)} className="h-8 w-9 text-lg" aria-label="-">−</button>
                       <span className="w-8 text-center text-sm">{i.qty}</span>
                       <button type="button" onClick={() => onQty(i.id, i.qty + 1)} className="h-8 w-9 text-lg" aria-label="+">+</button>
                     </div>
+                    )}
                     <div className="font-semibold">{yen(i.price * i.qty)}</div>
                   </div>
                   {i.hasInfoCard && (

@@ -17,7 +17,10 @@ const toInput = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2
 
 // 注文の重さ（焙煎豆1kg=1kg、Strong Hold 400g=0.4kg）
 const KG = { wholesale: 1, sh400: 0.4 };
-const orderKg = (o) => o.items.reduce((s, i) => s + (KG[i.option] ?? 0) * i.qty, 0);
+// サンプルはオンライン最小サイズのグラム数で数える
+const kgOf = (i) => (i.option === 'sample' ? (i.grams ?? 0) / 1000 : KG[i.option] ?? 0);
+const optText = (r, long) => (r.option === 'sample' ? `サンプル ${r.variant ?? ''}` : r.option === 'sh400' ? (long ? 'Strong Hold 400g' : 'SH 400g') : '1kg');
+const orderKg = (o) => o.items.reduce((s, i) => s + kgOf(i) * i.qty, 0);
 const kgText = (kg) => `${Math.round(kg * 10) / 10}kg`;
 
 export default function WeeklySummary({ t, seller = {}, orders, customers, onOrdersChange }) {
@@ -58,14 +61,14 @@ export default function WeeklySummary({ t, seller = {}, orders, customers, onOrd
     for (const o of weekOrders) {
       for (const i of o.items) {
         const key = `${i.bean_id}::${i.option}`;
-        const cur = map.get(key) ?? { name: i.name, option: i.option, qty: 0, cardNeed: 0, cardNo: 0 };
+        const cur = map.get(key) ?? { name: i.name, option: i.option, grams: i.grams, variant: i.variant, qty: 0, cardNeed: 0, cardNo: 0 };
         cur.qty += i.qty;
         if (i.info_card === true) cur.cardNeed += i.qty;
         if (i.info_card === false) cur.cardNo += i.qty;
         map.set(key, cur);
       }
     }
-    return [...map.values()].sort((a, b) => b.qty * (KG[b.option] ?? 0) - a.qty * (KG[a.option] ?? 0));
+    return [...map.values()].sort((a, b) => b.qty * kgOf(b) - a.qty * kgOf(a));
   }, [weekOrders]);
 
   // 焙煎表：豆ごとに、どの取引先へ何個（何kg）か
@@ -75,20 +78,20 @@ export default function WeeklySummary({ t, seller = {}, orders, customers, onOrd
     for (const o of weekOrders) {
       for (const i of o.items) {
         const key = `${i.bean_id}::${i.option}`;
-        const row = rowsMap.get(key) ?? { name: i.name, option: i.option, by: {}, qty: 0 };
+        const row = rowsMap.get(key) ?? { name: i.name, option: i.option, grams: i.grams, variant: i.variant, by: {}, qty: 0 };
         row.by[o.customer_id] = (row.by[o.customer_id] ?? 0) + i.qty;
         row.qty += i.qty;
         rowsMap.set(key, row);
       }
     }
-    const rows = [...rowsMap.values()].sort((a, b) => b.qty * (KG[b.option] ?? 0) - a.qty * (KG[a.option] ?? 0));
+    const rows = [...rowsMap.values()].sort((a, b) => b.qty * kgOf(b) - a.qty * kgOf(a));
     return { shops, rows };
   }, [weekOrders]);
 
   const printRoast = () => {
     const esc = (x) => String(x ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     const head = roast.shops.map(([, n]) => `<th>${esc(n)}</th>`).join('');
-    const body = roast.rows.map((r) => `<tr><td>${esc(r.name)}<br><small>${r.option === 'sh400' ? 'Strong Hold 400g' : '1kg'}</small></td>${roast.shops.map(([id]) => `<td class="n">${r.by[id] ?? ''}</td>`).join('')}<td class="n"><b>${r.qty}</b></td><td class="n"><b>${kgText(r.qty * (KG[r.option] ?? 0))}</b></td></tr>`).join('');
+    const body = roast.rows.map((r) => `<tr><td>${esc(r.name)}<br><small>${optText(r, true)}</small></td>${roast.shops.map(([id]) => `<td class="n">${r.by[id] ?? ''}</td>`).join('')}<td class="n"><b>${r.qty}</b></td><td class="n"><b>${kgText(r.qty * kgOf(r))}</b></td></tr>`).join('');
     openDocument(`<!doctype html><html lang="ja"><head><meta charset="utf-8"><title>焙煎表</title><style>@page{size:A4 landscape;margin:12mm}body{font-family:"Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif;font-size:10pt}h1{font-size:15pt}table{border-collapse:collapse;width:100%}th,td{border:1px solid #999;padding:4px 6px}th{background:#f1ede7}.n{text-align:right}small{color:#666}</style></head><body><h1>焙煎表　${md(start)} 〜 ${md(addDays(end, -1))}</h1><table><thead><tr><th>豆</th>${head}<th>合計</th><th>量</th></tr></thead><tbody>${body}</tbody></table></body></html>`);
   };
 
@@ -176,10 +179,10 @@ export default function WeeklySummary({ t, seller = {}, orders, customers, onOrd
               <tbody>
                 {roast.rows.map((r) => (
                   <tr key={`${r.name}${r.option}`} className="border-t border-cream-line/60">
-                    <td className="px-3 py-2">{r.name}<span className="ml-1 text-xs text-ink-mute">{r.option === 'sh400' ? 'SH 400g' : '1kg'}</span></td>
+                    <td className="px-3 py-2">{r.name}<span className="ml-1 text-xs text-ink-mute">{optText(r)}</span></td>
                     {roast.shops.map(([id]) => <td key={id} className="px-3 py-2 text-right">{r.by[id] ?? ''}</td>)}
                     <td className="px-3 py-2 text-right font-semibold">{r.qty}</td>
-                    <td className="px-3 py-2 text-right font-semibold">{kgText(r.qty * (KG[r.option] ?? 0))}</td>
+                    <td className="px-3 py-2 text-right font-semibold">{kgText(r.qty * kgOf(r))}</td>
                   </tr>
                 ))}
               </tbody>
@@ -199,9 +202,9 @@ export default function WeeklySummary({ t, seller = {}, orders, customers, onOrd
               <tbody>
                 {beanTotals.map((b) => (
                   <tr key={`${b.name}${b.option}`} className="border-t border-cream-line/60">
-                    <td className="px-3 py-2">{b.name}<span className="ml-1 text-xs text-ink-mute">{b.option === 'sh400' ? 'Strong Hold 400g' : '1kg'}</span></td>
+                    <td className="px-3 py-2">{b.name}<span className="ml-1 text-xs text-ink-mute">{optText(b, true)}</span></td>
                     <td className="px-3 py-2 text-right">{b.qty}</td>
-                    <td className="px-3 py-2 text-right">{kgText(b.qty * (KG[b.option] ?? 0))}</td>
+                    <td className="px-3 py-2 text-right">{kgText(b.qty * kgOf(b))}</td>
                     <td className="px-3 py-2 text-right text-xs">{b.cardNeed || b.cardNo ? `${b.cardNeed} / ${b.cardNo}` : "—"}</td>
                   </tr>
                 ))}

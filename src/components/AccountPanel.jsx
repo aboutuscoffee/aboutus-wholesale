@@ -20,7 +20,14 @@ export function OrderItems({ order, t }) {
         <li key={idx} className="flex justify-between gap-3">
           <span className="min-w-0">
             {i.name}
-            <span className="ml-1 text-xs text-ink-mute">{t.options[i.option] ?? i.option} × {i.qty}</span>
+            {i.option === 'sample' ? (
+              <span className="ml-1 text-xs text-ink-mute">
+                <span className="mr-1 rounded-full bg-sea-deep px-1.5 py-0.5 text-[10px] text-white">{t.options.sample}</span>
+                {i.variant}（{t.sampleReq.cartPrice(yen(i.online_price), yen(i.sample_price_incl))}）× {i.qty}
+              </span>
+            ) : (
+              <span className="ml-1 text-xs text-ink-mute">{t.options[i.option] ?? i.option} × {i.qty}</span>
+            )}
             {i.info_card != null && (
               <span className={`ml-2 rounded-full px-2 py-0.5 text-[10px] ${i.info_card ? 'bg-sea/15 text-sea-deep' : 'bg-cream-deep text-ink-mute'}`}>
                 {t.card.label}：{i.info_card ? t.card.need : t.card.noNeed}

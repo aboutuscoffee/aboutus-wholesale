@@ -58,6 +58,7 @@ export default function App() {
   const [country, setCountry] = useState('');
   const [rank, setRank] = useState('');
   const [inStock, setInStock] = useState(false);
+  const [sampleOnly, setSampleOnly] = useState(false);
   const [sort, setSort] = useState('origin');
   const [openKey, setOpenKey] = useState(null);
   const [editKey, setEditKey] = useState(null);
@@ -106,6 +107,8 @@ export default function App() {
         special: p && p.base_1kg != null && p.price_1kg !== p.base_1kg ? p.base_1kg : null,
         locked: priceLocked,
         pending,
+        // サンプル請求は承認済みの取引先だけ（未ログイン・承認待ちには案内だけ出す）
+        sample: account.isApproved ? b.online : null,
       };
     }),
     [rows, admin.ok, account.prices, priceLocked, pending]
@@ -139,6 +142,10 @@ export default function App() {
       .map((c) => {
         const bean = byKey[c.key];
         if (!bean || bean.stock.soldOut) return null;
+        if (c.option === 'sample') {
+          // サンプル：オンライン最小サイズの30%OFF（税込）を税抜に直した単価。1袋固定
+          return bean.sample ? { ...c, qty: 1, title: bean.title, price: bean.sample.exTax, sample: bean.sample, hasInfoCard: false } : null;
+        }
         const opt = optionsFor(bean).find((o) => o.id === c.option);
         return opt ? { ...c, title: bean.title, price: opt.price, hasInfoCard: bean.infoCard } : null;
       })
@@ -159,6 +166,7 @@ export default function App() {
       if (country === '__blend') { if (!b.isBlend) return false; } else if (country && b.country !== country) return false;
       if (rank && b.rank !== rank) return false;
       if (inStock && b.stock.soldOut) return false;
+      if (sampleOnly && !b.online) return false;
       if (q) {
         const m = media[b.key];
         const hay = [b.name, b.country, b.countryJa, b.process, b.flavor, b.variety, b.region, b.producer, m?.catch_ja, m?.catch_en].join(' ').toLowerCase();
@@ -173,7 +181,7 @@ export default function App() {
     if (sort === 'rankPriceAsc') list = [...list].sort((a, b) => price(a) - price(b));
     // 売り切れは常に後ろへ
     return [...list].sort((a, b) => Number(a.stock.soldOut) - Number(b.stock.soldOut));
-  }, [beans, media, query, country, rank, inStock, sort]);
+  }, [beans, media, query, country, rank, inStock, sampleOnly, sort]);
 
   const groups = useMemo(() => {
     // ランク別：ランクの高い順にまとめ、各ランクの中は価格順（ランクなし＝オリジナルブレンド等は最後）
@@ -218,6 +226,7 @@ export default function App() {
     setCart((c) => {
       const id = `${bean.key}::${option}`;
       const found = c.find((i) => i.id === id);
+      if (found && option === 'sample') return c; // サンプルは1つの豆につき1袋まで
       if (found) return c.map((i) => (i.id === id ? { ...i, qty: i.qty + qty, ...(infoCard != null ? { infoCard } : {}) } : i));
       return [...c, { id, key: bean.key, option, qty, ...(infoCard != null ? { infoCard } : {}) }];
     });
@@ -391,6 +400,12 @@ export default function App() {
                   <input type="checkbox" checked={inStock} onChange={(e) => setInStock(e.target.checked)} className="accent-ink" />
                   {t.inStock}
                 </label>
+                {beans.some((b) => b.online) && (
+                  <label className="flex cursor-pointer items-center gap-2 rounded-full border border-cream-line bg-white px-4 py-2.5 text-sm">
+                    <input type="checkbox" checked={sampleOnly} onChange={(e) => setSampleOnly(e.target.checked)} className="accent-ink" />
+                    {t.sampleReq.filter}
+                  </label>
+                )}
               </div>
               <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 sm:-mx-6 sm:px-6">
                 <Chip active={!country} onClick={() => setCountry('')}>{t.all}</Chip>
@@ -523,6 +538,7 @@ export default function App() {
           lang={lang}
           onClose={() => setOpenKey(null)}
           onAdd={addToCart}
+          sampleInCart={cart.some((c) => c.key === openBean.key && c.option === 'sample')}
         />
       )}
 

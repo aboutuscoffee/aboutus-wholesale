@@ -1,4 +1,5 @@
 import { setRememberLogin, supabase } from './supabase';
+import { samplePrice } from './sample';
 
 // 卸カタログの豆データ（ws_beans）。初期データは scripts/seed.sql（スプレッドシートの表示列から作成）
 // 価格（price_1kg / price_sh400）はデータベース側で非公開。価格は fetchPrices() で取得する
@@ -6,7 +7,7 @@ const BEAN_COLUMNS = [
   'id', 'sort_order', 'country', 'country_ja', 'is_blend', 'rank', 'labels', 'name', 'subtitle', 'process', 'producer',
   'region', 'altitude', 'variety', 'components', 'crop', 'roast', 'flavor', 'story', 'stock', 'sold_out', 'info_card',
   'image_urls', 'catch_ja', 'catch_en', 'description_ja', 'description_en', 'sample_available', 'featured', 'hidden',
-  'updated_at', 'store_bean_id', 'has_sh400', 'limited',
+  'updated_at', 'store_bean_id', 'has_sh400', 'limited', 'online_variants', 'online_url',
 ].join(',');
 
 export async function fetchBeans() {
@@ -103,6 +104,9 @@ export function toBean(row) {
     sh400: row.price_sh400,
     hasSh400: Boolean(row.has_sh400), // 価格が非公開でも Strong Hold 対応かは分かる
     limited: Boolean(row.limited), // 限定公開（指定した取引先だけに表示）
+    onlineVariants: row.online_variants ?? [], // オンラインストアのバリエーション（税込）
+    onlineUrl: row.online_url ?? '',
+    online: samplePrice(row.online_variants), // サンプル請求の内容（オンライン商品でなければ null）
   };
 }
 

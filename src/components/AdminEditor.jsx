@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { deleteBean, fetchBeanAccess, fetchCustomers, fetchTierPrices, fetchTiers, saveBean, saveTierPrices, setBeanAccess, uploadImage } from '../lib/db';
 import { RANK_ORDER } from './Badges';
 import { notifyNewBean } from '../lib/push';
-import { makeT } from '../i18n';
+import { makeT, yen } from '../i18n';
+import { samplePrice } from '../lib/sample';
 
 const MAX_IMAGES = 4;
 const LABEL_IDS = ['champion', 'lastChance', 'directTrade', 'yearRound', 'newArrival', 'newCrop'];
@@ -14,7 +15,7 @@ const EMPTY = {
   roast: '', flavor: '', story: '', stock: '', sold_out: false, info_card: false,
   price_1kg: null, price_sh400: null, image_urls: [], catch_ja: '', catch_en: '',
   description_ja: '', description_en: '', sample_available: false, featured: false, hidden: false,
-  store_bean_id: null, limited: false,
+  store_bean_id: null, limited: false, online_variants: [], online_url: '',
 };
 
 const slug = (s) => s.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -25,6 +26,52 @@ function Field({ label, children, wide }) {
       <span className="mb-1 block">{label}</span>
       {children}
     </label>
+  );
+}
+
+// オンラインストアのバリエーション（税込）。登録すると、取引先は一番小さいサイズを30%OFFでサンプル請求できる
+function OnlineVariants({ draft, set, input }) {
+  const list = draft.online_variants ?? [];
+  const on = list.length > 0;
+  const sample = samplePrice(list);
+  const update = (idx, k, v) => set('online_variants', list.map((x, i) => (i === idx ? { ...x, [k]: v } : x)));
+  const small = 'rounded-xl border border-cream-line bg-white px-3 py-2 text-sm text-ink';
+  const num = (v) => (v === '' ? null : Number(String(v).replace(/[^0-9]/g, '')) || null);
+  return (
+    <div className="mt-5 rounded-2xl bg-sea-pale/50 p-4 ring-1 ring-sea/30">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-sm font-medium">オンラインストア商品（サンプル請求）</h3>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={on} onChange={(e) => set('online_variants', e.target.checked ? [{ label: '100g', grams: 100, price: null }, { label: '200g', grams: 200, price: null }] : [])} />
+          オンラインで販売中
+        </label>
+      </div>
+      <p className="mt-1 text-xs text-ink-mute">オンラインストアと同じサイズ・価格（税込）を入れてください。取引先は一番小さいサイズを、オンライン価格の30%OFFでサンプル請求できます。</p>
+      {on && (
+        <>
+          <div className="mt-3 space-y-2">
+            {list.map((v, idx) => (
+              <div key={idx} className="flex items-center gap-2">
+                <input className={`${small} w-24`} placeholder="表示名" value={v.label ?? ''} onChange={(e) => update(idx, 'label', e.target.value)} />
+                <div className="flex items-center gap-1"><input inputMode="numeric" className={`${small} w-20 text-right`} value={v.grams ?? ''} onChange={(e) => update(idx, 'grams', num(e.target.value))} /><span className="text-xs text-ink-mute">g</span></div>
+                <div className="flex items-center gap-1"><span className="text-xs text-ink-mute">¥</span><input inputMode="numeric" className={`${small} w-24 text-right`} placeholder="税込" value={v.price ?? ''} onChange={(e) => update(idx, 'price', num(e.target.value))} /></div>
+                <button type="button" onClick={() => set('online_variants', list.filter((_, i) => i !== idx))} className="text-xs text-ink-mute underline hover:text-rust">削除</button>
+              </div>
+            ))}
+            <button type="button" onClick={() => set('online_variants', [...list, { label: '', grams: null, price: null }])} className="rounded-full px-3 py-1 text-xs ring-1 ring-cream-line">+ サイズを追加</button>
+          </div>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <label className="block text-xs text-ink-soft"><span className="mb-1 block">オンラインストアの商品URL（任意）</span><input className={input} value={draft.online_url ?? ''} onChange={(e) => set('online_url', e.target.value)} placeholder="https://" /></label>
+            <div className="rounded-xl bg-white px-3 py-2 text-xs ring-1 ring-cream-line">
+              <div className="text-ink-mute">取引先に表示されるサンプル</div>
+              {sample ? (
+                <div className="mt-0.5 text-sm">{sample.label}：<span className="line-through text-ink-mute">{yen(sample.online)}</span> → <b>{yen(sample.inclTax)}</b><span className="text-ink-mute">（税込／税抜 {yen(sample.exTax)}）</span></div>
+              ) : <div className="mt-0.5 text-rust">グラム数と価格を入れてください</div>}
+            </div>
+          </div>
+        </>
+      )}
+    </div>
   );
 }
 
@@ -207,6 +254,8 @@ export default function AdminEditor({ row, rows, prices = {}, storeCards = [], o
           {check('info_card', 'インフォカードあり')}
           {check('sample_available', 'サンプルあり')}
         </div>
+
+        <OnlineVariants draft={draft} set={set} input={input} />
 
         <h3 className="mb-1 mt-6 text-sm font-medium">ランク別価格（税抜・円）</h3>
         <p className="mb-2 text-xs text-ink-mute">前月の発注量で決まるランクごとの価格です。空欄のランクは通常の卸価格になります（取引先ごとの特別価格がある場合はそちらが優先）。</p>
