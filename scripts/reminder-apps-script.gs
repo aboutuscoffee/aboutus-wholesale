@@ -8,6 +8,7 @@
  * ・10分ごと：お知らせの予約表を見て送る
  *     承認 → メール＋プッシュ通知／注文が「確認済み」「発送済み」 → メール＋プッシュ通知（発送済みは納品書PDFを添付）
  *     請求書の発行 → 請求書PDFを添付したメール＋プッシュ通知／新しい豆の入荷 → プッシュ通知
+ *     新しい注文・取引先の新規登録・パスワード再設定の依頼 → お店（wholesale）宛てのメール
  *
  * 初回の設定：
  *  1. 左の歯車「プロジェクトの設定」→「スクリプト プロパティ」に
@@ -21,6 +22,8 @@ const SUPABASE_URL = 'https://wejzwflqswvqepvhruic.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_HeLV55gA-UN9cLzAXrUQ1w_RCp-IMF5';
 const APP_URL = 'https://aboutuscoffee.github.io/aboutus-wholesale/';
 const SENDER_NAME = 'ABOUT US COFFEE';
+// 送信元。このアカウント以外では自動実行を登録できない（別のアカウントから取引先へ送られるのを防ぐ）
+const SENDER_EMAIL = 'wholesale.aboutuscoffee@gmail.com';
 // プッシュ通知を送る Edge Function の名前（Supabase が自動で付けた URL。中身は supabase/functions/ws-push/index.ts）
 const PUSH_FUNCTION = 'super-worker';
 
@@ -150,6 +153,43 @@ function invoiceBody(shopName, p) {
   ].join('\n');
 }
 
+// ===== お店（wholesale）宛ての通知 =====
+const ITEM_LABEL = { wholesale: '1kg', sh400: 'Strong Hold 400g' };
+function itemLine(i) {
+  const size = i.option === 'sample' ? `サンプル ${i.variant || ''}` : ITEM_LABEL[i.option] || i.option;
+  const card = i.info_card == null ? '' : `／カード${i.info_card ? '必要' : '不要'}`;
+  return `・${i.name}（${size}）× ${i.qty}${card}`;
+}
+function storeMessage(kind, p) {
+  const shop = p.shop_name || '（店名なし）';
+  const admin = ['', '管理画面：', `${APP_URL}?admin`];
+  if (kind === 'store_order') {
+    return {
+      subject: `【卸】新しいご注文 #${p.order_no}（${shop}）`,
+      body: [
+        `${shop} 様から新しいご注文が入りました。`,
+        '',
+        `ご注文番号：#${p.order_no}`,
+        ...(p.items || []).map(itemLine),
+        `合計：¥${Number(p.total).toLocaleString('ja-JP')}（税込）`,
+        `希望納期：${p.desired_date || '指定なし'}`,
+        `備考：${p.note || 'なし'}`,
+        ...admin,
+      ].join('\n'),
+    };
+  }
+  if (kind === 'store_signup') {
+    return {
+      subject: `【卸】取引先の新規登録（${shop}）`,
+      body: ['新しい取引先の登録がありました。管理画面で承認してください。', '', `店名：${shop}`, `ご担当者：${p.contact_name || ''}`, `電話番号：${p.phone || ''}`, `住所：${p.address || ''}`, `メール：${p.email || ''}`, ...admin].join('\n'),
+    };
+  }
+  return {
+    subject: `【卸】パスワード再設定の依頼（${shop}）`,
+    body: ['パスワード再設定の依頼がありました。ご本人か確認してから、管理画面で対応してください。', '', `店名：${shop}`, `メール：${p.email || ''}`, `メッセージ：${p.message || 'なし'}`, ...admin].join('\n'),
+  };
+}
+
 // ===== 毎週日曜10時：発注リマインド =====
 function sendWeeklyReminder() {
   const targets = rpc('ws_reminder_targets', { p_secret: secret() });
@@ -161,28 +201,42 @@ function sendWeeklyReminder() {
 // ===== 10分ごと：お知らせの予約表を処理 =====
 function processNotifications() {
   const items = rpc('ws_notify_pending', { p_secret: secret() });
-  const done = [];
+  const errors = [];
+  let sent = 0;
   items.forEach((it) => {
-    const rcpt = it.recipients || [];
-    const ids = rcpt.map((r) => r.customer_id);
-    if (it.kind === 'approved') {
-      rcpt.forEach((r) => mail(r.email, APPROVED_SUBJECT, approvedBody(r.shop_name, r.email)));
-      push(ids, 'お取引アカウントを承認しました', 'ログインすると、価格の確認とご注文ができます');
-    } else if (it.kind === 'order_status' && STATUS_TEXT[it.payload.status]) {
-      const files = it.payload.status === 'shipped' ? toPdf(it.document_html, `納品書_${it.payload.order_no}.pdf`) : [];
-      rcpt.forEach((r) => mail(r.email, orderSubject(it.payload), orderBody(r.shop_name, it.payload) + (files.length ? '\n\n※納品書を添付しています。' : ''), files));
-      push(ids, `${STATUS_TEXT[it.payload.status].subject}（#${it.payload.order_no}）`, 'マイページの注文履歴からご確認いただけます');
-    } else if (it.kind === 'invoice') {
-      const files = toPdf(it.document_html, `請求書_${it.payload.invoice_no}.pdf`);
-      rcpt.forEach((r) => mail(r.email, invoiceSubject(it.payload), invoiceBody(r.shop_name, it.payload), files));
-      push(ids, 'ご請求書をお送りしました', `${it.payload.invoice_no}（メールをご確認ください）`);
-    } else if (it.kind === 'new_bean') {
-      push(ids, '新しい豆が入荷しました', `${it.payload.country ? `${it.payload.country}｜` : ''}${it.payload.name}`);
+    // 1件ずつ「送信済み」にする。1件の失敗で、送れた分がもう一度送られないように
+    try {
+      sendNotification(it);
+      rpc('ws_notify_done', { p_secret: secret(), p_ids: [it.id] });
+      sent += 1;
+    } catch (e) {
+      errors.push(`${it.kind}: ${e}`);
     }
-    done.push(it.id);
   });
-  if (done.length) rpc('ws_notify_done', { p_secret: secret(), p_ids: done });
-  if (done.length) console.log(`お知らせ処理: ${done.length}件`);
+  if (sent) console.log(`お知らせ処理: ${sent}件`);
+  if (errors.length) throw new Error(`送れなかったお知らせ ${errors.length}件（次回もう一度送ります）\n${errors.join('\n')}`);
+}
+
+function sendNotification(it) {
+  const rcpt = it.recipients || [];
+  const ids = rcpt.map((r) => r.customer_id);
+  if (it.kind.startsWith('store_')) {
+    const m = storeMessage(it.kind, it.payload);
+    rcpt.forEach((r) => mail(r.email, m.subject, m.body));
+  } else if (it.kind === 'approved') {
+    rcpt.forEach((r) => mail(r.email, APPROVED_SUBJECT, approvedBody(r.shop_name, r.email)));
+    push(ids, 'お取引アカウントを承認しました', 'ログインすると、価格の確認とご注文ができます');
+  } else if (it.kind === 'order_status' && STATUS_TEXT[it.payload.status]) {
+    const files = it.payload.status === 'shipped' ? toPdf(it.document_html, `納品書_${it.payload.order_no}.pdf`) : [];
+    rcpt.forEach((r) => mail(r.email, orderSubject(it.payload), orderBody(r.shop_name, it.payload) + (files.length ? '\n\n※納品書を添付しています。' : ''), files));
+    push(ids, `${STATUS_TEXT[it.payload.status].subject}（#${it.payload.order_no}）`, 'マイページの注文履歴からご確認いただけます');
+  } else if (it.kind === 'invoice') {
+    const files = toPdf(it.document_html, `請求書_${it.payload.invoice_no}.pdf`);
+    rcpt.forEach((r) => mail(r.email, invoiceSubject(it.payload), invoiceBody(r.shop_name, it.payload), files));
+    push(ids, 'ご請求書をお送りしました', `${it.payload.invoice_no}（メールをご確認ください）`);
+  } else if (it.kind === 'new_bean') {
+    push(ids, '新しい豆が入荷しました', `${it.payload.country ? `${it.payload.country}｜` : ''}${it.payload.name}`);
+  }
 }
 
 // ===== テスト：取引先には送らず、このGmail自身に「今送るとしたら」の内容を送る =====
@@ -211,6 +265,8 @@ function sendTestToMe() {
 
 // ===== 自動実行の登録（何度実行しても重複しない） =====
 function setupTriggers() {
+  const me = Session.getEffectiveUser().getEmail().toLowerCase();
+  if (me !== SENDER_EMAIL) throw new Error(`${SENDER_EMAIL} でログインして設定してください（今は ${me}）`);
   ScriptApp.getProjectTriggers()
     .filter((tr) => ['sendWeeklyReminder', 'processNotifications'].includes(tr.getHandlerFunction()))
     .forEach((tr) => ScriptApp.deleteTrigger(tr));
