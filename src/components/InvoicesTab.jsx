@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { fetchInvoices, issueInvoice, saveInvoiceDraft } from '../lib/db';
-import { buildInvoiceDraft, invoiceHtml, openDocument, termsLabel } from '../lib/documents';
+import { buildInvoiceDraft, invoiceHtml, openDocument, termsLabel, toInputDate } from '../lib/documents';
 import { yen } from '../i18n';
 
 // 月末締めの請求書：取引先ごとに下書き → お店が確認 → 発行（発行するとメールでPDFが届く）
@@ -23,11 +23,12 @@ function InvoiceEditor({ customer, orders, period, existing, seller, onSaved, on
   // 下書きを開き直したとき、注文が増減していれば明細を作り直す
   const refresh = () => setDraft((d) => ({ ...buildInvoiceDraft(customer, orders, period), id: d.id, invoice_no: d.invoice_no, issue_date: d.issue_date, due_date: d.due_date, note: d.note }));
 
-  const save = async () => {
+  // changes：保存するときに上書きする項目（発行時の発行日など）
+  const save = async (changes = {}) => {
     setMsg('');
     try {
       const { id, status, html, created_at, issued_at, ...rest } = draft;
-      const saved = await saveInvoiceDraft({ ...(id ? { id } : {}), ...rest, status: 'draft' });
+      const saved = await saveInvoiceDraft({ ...(id ? { id } : {}), ...rest, ...changes, status: 'draft' });
       setDraft(saved);
       onSaved(saved);
       setMsg('下書きを保存しました');
@@ -39,7 +40,8 @@ function InvoiceEditor({ customer, orders, period, existing, seller, onSaved, on
   };
 
   const issue = async () => {
-    const saved = await save();
+    // 発行日は、下書きを作った日ではなく「発行する」を押した日
+    const saved = await save({ issue_date: toInputDate(new Date()) });
     if (!saved) return;
     try {
       const done = await issueInvoice(saved.id, invoiceHtml(saved, customer, seller));
@@ -73,9 +75,9 @@ function InvoiceEditor({ customer, orders, period, existing, seller, onSaved, on
       </dl>
 
       <div className="grid gap-3 sm:grid-cols-2">
-        <label className="text-xs text-ink-soft">請求日
-          <input type="date" disabled={issued} className="mt-1 w-full rounded-lg border border-cream-line px-2 py-1.5 text-sm" value={draft.issue_date ?? ''} onChange={(e) => setDraft((d) => ({ ...d, issue_date: e.target.value }))} />
-        </label>
+        <div className="text-xs text-ink-soft">発行日
+          <div className="mt-1 py-1.5 text-sm">{issued ? (draft.issue_date ?? '').replace(/-/g, '/') : '「発行する」を押した日が入ります'}</div>
+        </div>
         <label className="text-xs text-ink-soft">お支払期限
           <input type="date" disabled={issued} className="mt-1 w-full rounded-lg border border-cream-line px-2 py-1.5 text-sm" value={draft.due_date ?? ''} onChange={(e) => setDraft((d) => ({ ...d, due_date: e.target.value }))} />
         </label>
@@ -85,8 +87,8 @@ function InvoiceEditor({ customer, orders, period, existing, seller, onSaved, on
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" onClick={() => openDocument(issued && draft.html ? draft.html : invoiceHtml(draft, customer, seller))} className="rounded-full px-4 py-2 text-sm ring-1 ring-cream-line">請求書を表示・印刷</button>
-        {!issued && <button type="button" onClick={save} className="rounded-full px-4 py-2 text-sm ring-1 ring-ink">下書き保存</button>}
+        <button type="button" onClick={() => openDocument(issued && draft.html ? draft.html : invoiceHtml(issued ? draft : { ...draft, issue_date: toInputDate(new Date()) }, customer, seller))} className="rounded-full px-4 py-2 text-sm ring-1 ring-cream-line">請求書を表示・印刷</button>
+        {!issued && <button type="button" onClick={() => save()} className="rounded-full px-4 py-2 text-sm ring-1 ring-ink">下書き保存</button>}
         {!issued && !confirm && <button type="button" onClick={() => setConfirm(true)} disabled={!draft.lines.length} className="rounded-full bg-ink px-4 py-2 text-sm text-white disabled:opacity-40">確認して発行</button>}
         {!issued && confirm && (
           <span className="flex items-center gap-2 text-sm">

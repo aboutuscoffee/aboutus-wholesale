@@ -2,6 +2,8 @@
 // インボイス制度（適格請求書）の記載事項：発行者名・登録番号・取引年月日・内容（軽減税率の対象である旨）・
 // 税率ごとの合計額と適用税率・税率ごとの消費税額・交付先の名称
 
+import { LOGO_DATA_URI } from './logo';
+
 export const TAX_RATE = 0.08;
 const OPTION_LABEL = { wholesale: '焙煎豆 1kg', sh400: 'Strong Hold焙煎 400g' };
 const optionLabel = (i) => (i.option === 'sample' ? `サンプル ${i.variant ?? ''}・オンライン価格30%OFF` : OPTION_LABEL[i.option] ?? i.option);
@@ -45,6 +47,7 @@ const STYLE = `
   .meta { font-size: 9.5pt; text-align: right; line-height: 1.7; }
   .seller { margin-top: 5mm; font-size: 9.5pt; text-align: right; line-height: 1.6; }
   .seller b { font-size: 11pt; }
+  .seller img { width: 46mm; margin-top: 3mm; }
   .total-box { margin: 7mm 0 5mm; display: flex; align-items: baseline; gap: 6mm; border: 1.5px solid #222; padding: 3mm 5mm; width: 100mm; }
   .total-box span { font-size: 10pt; }
   .total-box b { font-size: 17pt; }
@@ -66,6 +69,7 @@ function sellerBlock(seller) {
     〒${esc(seller.postal)} ${esc(seller.address)}<br>
     TEL ${esc(seller.phone)}${seller.email ? `<br>${esc(seller.email)}` : ''}
     ${seller.registration_no ? `<br>登録番号：${esc(seller.registration_no)}` : ''}
+    <br><img src="${LOGO_DATA_URI}" width="174" alt="">
   </div>`;
 }
 
@@ -140,11 +144,10 @@ export function buildInvoiceDraft(customer, orders, period) {
 
 // 請求書
 export function invoiceHtml(invoice, customer, seller) {
-  const [y, m] = invoice.period.split('-').map(Number);
   const name = customer.billing_name || customer.shop_name;
   const address = customer.billing_address || `〒${customer.postal_code} ${customer.address}`;
   const rows = invoice.lines.map((l) => `
-    <tr class="order"><td colspan="4">${ymd(l.date)}　ご注文 #${l.order_no}</td></tr>
+    <tr class="order"><td colspan="4">ご注文日：${ymd(l.date)}　ご注文番号：#${l.order_no}</td></tr>
     ${itemRows(l.items)}`).join('');
   const body = `
     <h1>請求書</h1>
@@ -154,7 +157,7 @@ export function invoiceHtml(invoice, customer, seller) {
         <div class="note" style="margin-top:3mm">${esc(address)}</div>
       </div>
       <div>
-        <div class="meta">請求日：${ymd(invoice.issue_date)}<br>請求書番号：${esc(invoice.invoice_no ?? '（発行時に採番）')}<br>対象期間：${y}年${m}月1日〜${y}年${m}月${new Date(y, m, 0).getDate()}日</div>
+        <div class="meta">発行日：${ymd(invoice.issue_date)}<br>請求書番号：${esc(invoice.invoice_no ?? '（発行時に採番）')}</div>
         ${sellerBlock(seller)}
       </div>
     </div>
