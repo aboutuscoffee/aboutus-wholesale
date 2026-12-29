@@ -73,7 +73,7 @@ if (applied.get(fnKey) === fnHash) {
   console.log('メールのプログラムは変更なし');
 } else {
   if (!process.env.SKIP_FUNCTION_DEPLOY) {
-    execFileSync('npx', ['--yes', CLI, 'functions', 'deploy', FN, '--project-ref', REF, '--no-verify-jwt', '--use-api'], { encoding: 'utf8', stdio: 'pipe' });
+    execFileSync('npx', ['--yes', CLI, 'functions', 'deploy', FN, '--project-ref', REF, '--no-verify-jwt', '--use-api', '--yes'], { encoding: 'utf8', stdio: 'pipe' });
   }
   await query(`insert into ws_auto_migrations (name, hash) values (${lit(fnKey)}, ${lit(fnHash)}) on conflict (name) do update set hash = excluded.hash, applied_at = now()`);
   console.log('メールのプログラムを反映しました');
