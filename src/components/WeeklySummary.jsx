@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { yen } from '../i18n';
 import { downloadYamatoCsv, shipperReady } from '../lib/yamatoCsv';
 import { updateOrder } from '../lib/db';
-import { deliveryNoteHtml, openDocument } from '../lib/documents';
+import { openDocument } from '../lib/documents';
 
 // 週の区切り：月曜 0:00 〜 日曜 23:59（日曜23:59締め）
 function weekStart(date) {
@@ -106,9 +106,10 @@ export default function WeeklySummary({ t, seller = {}, orders, customers, onOrd
     if (markShipped) {
       try {
         const updated = [];
-        for (const o of weekOrders.filter((x) => x.status !== 'shipped')) updated.push(await updateOrder(o.id, { status: 'shipped', delivery_note_html: deliveryNoteHtml(o, seller) }));
+        // 送り状を作っただけなので「発送準備中」まで。発送済みにするのは、B2 の発行済みデータを読み込んだとき（注文タブ）
+        for (const o of weekOrders.filter((x) => ['received', 'confirmed'].includes(x.status))) updated.push(await updateOrder(o.id, { status: 'preparing' }));
         onOrdersChange(updated);
-        setMsg(`CSVを出力し、${updated.length}件を「発送済み」にしました`);
+        setMsg(`CSVを出力し、${updated.length}件を「発送準備中」にしました。発送後は注文タブの「配送情報の一括登録」で発送済みにしてください`);
       } catch (e) {
         setMsg(e.message);
       }
@@ -249,7 +250,7 @@ export default function WeeklySummary({ t, seller = {}, orders, customers, onOrd
               </label>
               <label className="flex items-center gap-2 text-sm">
                 <input type="checkbox" checked={markShipped} onChange={(e) => setMarkShipped(e.target.checked)} />
-                出力した注文を「発送済み」にする
+                出力した注文を「発送準備中」にする（取引先には通知されません）
               </label>
               <button type="button" onClick={download} className="ml-auto rounded-full bg-ink px-5 py-2.5 text-sm font-medium text-white hover:bg-sea-deep">CSVをダウンロード（{weekOrders.length}件）</button>
             </div>

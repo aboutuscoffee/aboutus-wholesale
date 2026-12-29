@@ -3,12 +3,14 @@ import { fetchMyInvoices, fetchMyTier, fetchOrders, signOut, updateCustomer } fr
 import { openDocument } from '../lib/documents';
 import { disablePush, enablePush, isIOS, isStandalone, pushStatus } from '../lib/push';
 import { yen } from '../i18n';
+import { TrackingLinks } from './OrderStatus';
 
 const input = 'w-full rounded-xl border border-cream-line bg-white px-3 py-2 text-sm text-ink';
 
 export const STATUS_STYLE = {
   received: 'bg-gold/15 text-gold',
   confirmed: 'bg-sea/15 text-sea-deep',
+  preparing: 'bg-sea/25 text-sea-deep',
   shipped: 'bg-[#e8f0e3] text-[#4c6b44]',
   cancelled: 'bg-cream-deep text-ink-mute',
 };
@@ -169,6 +171,11 @@ export default function AccountPanel({ t, account, onClose }) {
                       <div className="mt-2 flex justify-between border-t border-cream-line pt-2 text-sm font-semibold">
                         <span>{t.total}</span><span>{yen(o.total)}</span>
                       </div>
+                      {o.status === 'shipped' && o.tracking_no && (
+                        <div className="mt-2 rounded-xl bg-cream px-3 py-2 text-xs">
+                          {t.account.tracking}：<TrackingLinks value={o.tracking_no} className="font-medium" />
+                        </div>
+                      )}
                       {o.status === 'shipped' && o.delivery_note_html && (
                         <button type="button" onClick={() => openDocument(o.delivery_note_html)} className="mt-3 w-full rounded-full py-2 text-xs ring-1 ring-cream-line hover:ring-ink">
                           {t.account.deliveryNote}

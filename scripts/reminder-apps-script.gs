@@ -5,7 +5,8 @@
  * プロジェクトにこのファイルの中身を貼り付けて使います（前の版があれば全部置き換え）。
  *
  * ・毎週日曜 10:00（日本時間）：今週まだ注文のない取引先へ、発注リマインド（メール＋プッシュ通知）
- * ・10分ごと：お知らせの予約表を見て送る
+ * ・お知らせの予約表に入った瞬間：Supabase がこのスクリプトのウェブアプリ（doPost）を呼び、数秒で送る
+ * ・10分ごと：お知らせの予約表を見て、まだ送れていない分を送る（即時送信の予備）
  *     承認 → メール＋プッシュ通知／注文が「確認済み」「発送済み」 → メール＋プッシュ通知（発送済みは納品書PDFを添付）
  *     請求書の発行 → 請求書PDFを添付したメール＋プッシュ通知／新しい豆の入荷 → プッシュ通知
  *     新しい注文・取引先の新規登録・パスワード再設定の依頼 → お店（wholesale）宛てのメール
@@ -15,6 +16,9 @@
  *     REMINDER_SECRET ＝（Supabase の SQL 実行結果に出た reminder_secret）を追加
  *  2. 関数選択で sendTestToMe を選んで「実行」→ 権限を許可 → 自分宛てにテストメールが届くか確認
  *  3. 関数選択で setupTriggers を選んで「実行」→ 毎週日曜10時と10分ごとの自動実行が登録される
+ *  4. 即時送信：右上「デプロイ」→「新しいデプロイ」→ 種類「ウェブアプリ」、次のユーザーとして実行「自分」、
+ *     アクセスできるユーザー「全員」でデプロイ → 出てきた URL（…/exec）を Supabase の ws_settings の
+ *     notify_kick_url に入れる（コードを貼り替えたときは「デプロイを管理」→ 編集 → バージョン「新バージョン」で更新。URLは変わらない）
  */
 
 const SUPABASE_URL = 'https://wejzwflqswvqepvhruic.supabase.co';
@@ -69,6 +73,19 @@ const STATUS_TEXT = {
 function orderSubject(p) {
   return `【ABOUT US COFFEE】${STATUS_TEXT[p.status].subject}（ご注文 #${p.order_no}）`;
 }
+// 伝票番号（カンマ区切りで複数口）→ 追跡リンク付きの行
+function trackingLines(p) {
+  const list = String(p.tracking_no || '').split(',').map((n) => n.replace(/[^0-9]/g, '')).filter(Boolean);
+  if (p.status !== 'shipped' || !list.length) return [];
+  return [
+    '',
+    'お届け状況は、下記の伝票番号（ヤマト運輸）からご確認いただけます。',
+    ...list.map((n) => `伝票番号 ${n.replace(/^(\d{4})(\d{4})(\d{4})$/, '$1-$2-$3')}\n${trackingUrl(n)}`),
+  ];
+}
+function trackingUrl(n) {
+  return `https://jizen.kuronekoyamato.co.jp/jizen/servlet/crjz.b.NQ0010?id=${n}`;
+}
 function orderBody(shopName, p) {
   return [
     `${shopName || 'お取引先'} 様`,
@@ -76,6 +93,7 @@ function orderBody(shopName, p) {
     'いつもありがとうございます。ABOUT US COFFEE 卸担当です。',
     `ご注文 #${p.order_no}（合計 ¥${Number(p.total).toLocaleString('ja-JP')}・税込）について、`,
     STATUS_TEXT[p.status].line,
+    ...trackingLines(p),
     '',
     'ご注文の内容は、マイページの「注文履歴」からご確認いただけます。',
     APP_URL,
@@ -198,8 +216,32 @@ function sendWeeklyReminder() {
   console.log(`リマインド送信: ${targets.length}件 ${targets.map((t) => t.shop_name).join(', ')}`);
 }
 
-// ===== 10分ごと：お知らせの予約表を処理 =====
+// ===== Supabase からの呼び出し（予約表に入った瞬間）：すぐに予約表を処理する =====
+function doPost(e) {
+  let body = {};
+  try { body = JSON.parse((e && e.postData && e.postData.contents) || '{}'); } catch (err) { /* 中身が読めなければ何もしない */ }
+  if (body.secret !== secret()) return ContentService.createTextOutput('ng');
+  try {
+    processNotifications();
+  } catch (err) {
+    console.log(`即時送信でエラー（10分ごとの自動実行でもう一度送ります）: ${err}`);
+  }
+  return ContentService.createTextOutput('ok');
+}
+
+// ===== 10分ごと（と即時送信）：お知らせの予約表を処理 =====
+// 即時送信と10分ごとが同時に動いても二重に送らないよう、1つずつ順番に処理する
 function processNotifications() {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(60000)) return;
+  try {
+    processPending();
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function processPending() {
   const items = rpc('ws_notify_pending', { p_secret: secret() });
   const errors = [];
   let sent = 0;
@@ -229,7 +271,8 @@ function sendNotification(it) {
   } else if (it.kind === 'order_status' && STATUS_TEXT[it.payload.status]) {
     const files = it.payload.status === 'shipped' ? toPdf(it.document_html, `納品書_${it.payload.order_no}.pdf`) : [];
     rcpt.forEach((r) => mail(r.email, orderSubject(it.payload), orderBody(r.shop_name, it.payload) + (files.length ? '\n\n※納品書を添付しています。' : ''), files));
-    push(ids, `${STATUS_TEXT[it.payload.status].subject}（#${it.payload.order_no}）`, 'マイページの注文履歴からご確認いただけます');
+    const tr = it.payload.status === 'shipped' && it.payload.tracking_no ? `伝票番号 ${String(it.payload.tracking_no).split(',')[0]}・` : '';
+    push(ids, `${STATUS_TEXT[it.payload.status].subject}（#${it.payload.order_no}）`, `${tr}マイページの注文履歴からご確認いただけます`);
   } else if (it.kind === 'invoice') {
     const files = toPdf(it.document_html, `請求書_${it.payload.invoice_no}.pdf`);
     rcpt.forEach((r) => mail(r.email, invoiceSubject(it.payload), invoiceBody(r.shop_name, it.payload), files));

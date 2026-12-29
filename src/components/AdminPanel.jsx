@@ -3,18 +3,27 @@ import { fetchDocSettings, saveDocSettings, fetchAdminCustomerTiers, fetchBeanAc
 import { yen } from '../i18n';
 import { OrderItems, STATUS_STYLE } from './AccountPanel';
 import WeeklySummary from './WeeklySummary';
+import ShippingImport from './ShippingImport';
+import { StatusDialog, TrackingLinks, statusFields } from './OrderStatus';
+import { NOTIFY_STATUSES, ORDER_FLOW, nextStatus, prevStatus } from '../lib/shipping';
 import InvoicesTab from './InvoicesTab';
 import { deliveryNoteHtml, openDocument, PAYMENT_TERMS } from '../lib/documents';
 
 const input = 'w-full rounded-xl border border-cream-line bg-white px-3 py-2 text-sm text-ink';
-const ORDER_STATUSES = ['received', 'confirmed', 'shipped', 'cancelled'];
+const ORDER_STATUSES = ['received', 'confirmed', 'preparing', 'shipped', 'cancelled'];
 const CUSTOMER_STATUS = { pending: '承認待ち', approved: '承認済み', suspended: '停止中' };
 const CUSTOMER_STYLE = { pending: 'bg-gold/15 text-gold', approved: 'bg-[#e8f0e3] text-[#4c6b44]', suspended: 'bg-cream-deep text-ink-mute' };
 
-function OrderCard({ order, customer, seller, t, onChange }) {
+function OrderCard({ order, customer, seller, t, checked, onCheck, onChange }) {
   const [open, setOpen] = useState(order.status === 'received');
   const [note, setNote] = useState(order.admin_note);
+  const [dialog, setDialog] = useState(null); // { to, back }
+  const [more, setMore] = useState(false);
+  const [busy, setBusy] = useState(false);
   const s = order.shipping ?? {};
+  const next = nextStatus(order.status);
+  const prev = prevStatus(order.status);
+  const canBulk = ['received', 'confirmed'].includes(order.status);
 
   const set = async (fields) => {
     try {
@@ -24,17 +33,34 @@ function OrderCard({ order, customer, seller, t, onChange }) {
     }
   };
 
+  // 発送準備中は社内だけの状態なので確認画面なしで進める。通知が届く変更・戻す・キャンセルは確認画面をはさむ
+  const goNext = async () => {
+    if (next === 'preparing') {
+      setBusy(true);
+      await set(statusFields(order, 'preparing', seller));
+      setBusy(false);
+    } else setDialog({ to: next });
+  };
+
   return (
-    <li className="rounded-2xl bg-white ring-1 ring-cream-line">
-      <button type="button" onClick={() => setOpen((v) => !v)} className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 text-left">
-        <span className="font-medium">#{order.order_no}</span>
-        <span className="min-w-0 flex-1 truncate text-sm">{s.shop_name || customer?.shop_name}</span>
-        <span className="text-xs text-ink-mute">{new Date(order.created_at).toLocaleString('ja-JP', { dateStyle: 'short', timeStyle: 'short' })}</span>
-        <span className="font-semibold">{yen(order.total)}</span>
-        <span className={`rounded-full px-2.5 py-0.5 text-xs ${STATUS_STYLE[order.status]}`}>{t.orderStatus[order.status]}</span>
-      </button>
+    <li className={`rounded-2xl bg-white ring-1 ${checked ? 'ring-ink' : 'ring-cream-line'}`}>
+      <div className="flex items-center">
+        {onCheck && (
+          <label className={`flex self-stretch items-center pl-3 ${canBulk ? 'cursor-pointer' : 'invisible'}`} title="まとめて操作">
+            <input type="checkbox" checked={Boolean(checked)} disabled={!canBulk} onChange={() => onCheck(order.id)} />
+          </label>
+        )}
+        <button type="button" onClick={() => setOpen((v) => !v)} className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 text-left">
+          <span className="font-medium">#{order.order_no}</span>
+          <span className="min-w-0 flex-1 truncate text-sm">{s.shop_name || customer?.shop_name}</span>
+          <span className="text-xs text-ink-mute">{new Date(order.created_at).toLocaleString('ja-JP', { dateStyle: 'short', timeStyle: 'short' })}</span>
+          <span className="font-semibold">{yen(order.total)}</span>
+          <span className={`rounded-full px-2.5 py-0.5 text-xs ${STATUS_STYLE[order.status]}`}>{t.orderStatus[order.status]}</span>
+        </button>
+      </div>
       {open && (
         <div className="space-y-3 border-t border-cream-line px-4 py-3 text-sm">
+          <StatusSteps status={order.status} t={t} />
           <OrderItems order={order} t={t} />
           <div className="flex justify-between text-xs text-ink-mute"><span>{t.subtotal} {yen(order.subtotal)} / {t.tax} {yen(order.tax)}</span><span className="font-semibold text-ink">{t.total} {yen(order.total)}</span></div>
           <div className="rounded-xl bg-cream p-3 text-xs leading-relaxed">
@@ -45,22 +71,110 @@ function OrderCard({ order, customer, seller, t, onChange }) {
             {(s.billing_name || s.billing_address) && <div className="mt-1">請求先: {s.billing_name} {s.billing_address}</div>}
             {order.desired_date && <div className="mt-1">ご希望納期: {order.desired_date}</div>}
             {order.note && <div className="mt-1 whitespace-pre-line">備考: {order.note}</div>}
+            {order.tracking_no && <div className="mt-1">伝票番号: <TrackingLinks value={order.tracking_no} /></div>}
+            {order.cancel_reason && <div className="mt-1 text-rust">キャンセル理由: {order.cancel_reason}</div>}
           </div>
-          <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={() => openDocument(order.delivery_note_html || deliveryNoteHtml(order, seller))} className="rounded-full px-3 py-1 text-xs ring-1 ring-sea/60 text-sea-deep">納品書を表示・印刷</button>
-            {ORDER_STATUSES.map((st) => (
-              <button key={st} type="button" onClick={() => set(st === 'shipped' ? { status: st, delivery_note_html: deliveryNoteHtml(order, seller) } : { status: st })} className={`rounded-full px-3 py-1 text-xs ring-1 ${order.status === st ? 'bg-ink text-white ring-ink' : 'ring-cream-line hover:ring-ink'}`}>
-                {t.orderStatus[st]}
+
+          <div className="flex flex-wrap items-center gap-2">
+            {next && (
+              <button type="button" onClick={goNext} disabled={busy} className="rounded-full bg-ink px-4 py-2 text-xs font-medium text-white hover:bg-sea-deep disabled:opacity-50">
+                {busy ? '…' : `次へ：${t.orderStatus[next]}にする`}{NOTIFY_STATUSES.includes(next) && <span className="ml-1 opacity-70">（取引先に通知）</span>}
               </button>
-            ))}
+            )}
+            {order.status === 'cancelled' && <button type="button" onClick={() => setDialog({ to: 'received', back: true })} className="rounded-full px-3 py-2 text-xs ring-1 ring-cream-line">受付に戻す</button>}
+            <button type="button" onClick={() => openDocument(order.delivery_note_html || deliveryNoteHtml(order, seller))} className="rounded-full px-3 py-2 text-xs ring-1 ring-sea/60 text-sea-deep">納品書を表示・印刷</button>
+            {(prev || !['shipped', 'cancelled'].includes(order.status)) && (
+              <div className="relative ml-auto">
+                <button type="button" onClick={() => setMore((v) => !v)} className="rounded-full px-3 py-2 text-xs text-ink-mute ring-1 ring-cream-line">その他の操作 ▾</button>
+                {more && (
+                  <div className="absolute right-0 z-10 mt-1 w-52 overflow-hidden rounded-xl bg-white text-xs shadow-lg ring-1 ring-cream-line">
+                    {prev && <button type="button" onClick={() => { setMore(false); setDialog({ to: prev, back: true }); }} className="block w-full px-3 py-2.5 text-left hover:bg-cream">「{t.orderStatus[prev]}」に戻す</button>}
+                    {!['shipped', 'cancelled'].includes(order.status) && <button type="button" onClick={() => { setMore(false); setDialog({ to: 'cancelled' }); }} className="block w-full px-3 py-2.5 text-left text-rust hover:bg-cream">キャンセルにする…</button>}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
+          {order.status_log?.length > 0 && (
+            <div className="text-[11px] text-ink-mute">
+              履歴：{order.status_log.map((l) => `${new Date(l.at).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} ${t.orderStatus[l.to]}`).join(' → ')}
+            </div>
+          )}
           <div className="flex gap-2">
             <input className={input} placeholder="お店用メモ（取引先には見えません）" value={note} onChange={(e) => setNote(e.target.value)} />
             <button type="button" onClick={() => set({ admin_note: note })} className="shrink-0 rounded-full px-4 text-xs ring-1 ring-cream-line">保存</button>
           </div>
         </div>
       )}
+      {dialog && (
+        <StatusDialog order={order} to={dialog.to} back={dialog.back} seller={seller} t={t} onClose={() => setDialog(null)} onDone={(u) => { setDialog(null); onChange(u); }} />
+      )}
     </li>
+  );
+}
+
+// 受付 → 確認済み → 発送準備中 → 発送済み のどこにいるか
+function StatusSteps({ status, t }) {
+  if (status === 'cancelled') return <div className="text-xs font-medium text-rust">この注文はキャンセルされています</div>;
+  const at = ORDER_FLOW.indexOf(status);
+  return (
+    <ol className="flex items-center gap-1 text-[11px]">
+      {ORDER_FLOW.map((st, i) => (
+        <li key={st} className="flex items-center gap-1">
+          {i > 0 && <span className={`h-px w-4 ${i <= at ? 'bg-ink' : 'bg-cream-line'}`} />}
+          <span className={`rounded-full px-2 py-0.5 ${i < at ? 'bg-cream-deep text-ink-soft' : i === at ? 'bg-ink text-white' : 'text-ink-mute ring-1 ring-cream-line'}`}>{t.orderStatus[st]}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+// まとめて操作：受付 → 確認済み、確認済み → 発送準備中
+function BulkBar({ orders, seller, t, onChange, onClear }) {
+  const [confirm, setConfirm] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const groups = [['received', 'confirmed'], ['confirmed', 'preparing']]
+    .map(([from, to]) => ({ from, to, list: orders.filter((o) => o.status === from) }))
+    .filter((g) => g.list.length);
+  const run = async (g) => {
+    setBusy(true);
+    const done = [];
+    try {
+      for (const o of g.list) done.push(await updateOrder(o.id, statusFields(o, g.to, seller)));
+    } catch (e) {
+      alert(e.message);
+    }
+    onChange(done);
+    setBusy(false);
+    setConfirm(null);
+    onClear();
+  };
+  return (
+    <div className="sticky top-0 z-10 mb-3 rounded-2xl bg-ink px-4 py-3 text-sm text-white shadow-lg">
+      {confirm ? (
+        <div className="space-y-2">
+          <div>
+            <b>{confirm.list.length}件</b>を「{t.orderStatus[confirm.to]}」にします。
+            {NOTIFY_STATUSES.includes(confirm.to) ? <span className="text-gold">取引先 {new Set(confirm.list.map((o) => o.customer_id)).size}店に、すぐメールとプッシュ通知が届きます。</span> : '取引先への通知はありません。'}
+          </div>
+          <div className="text-xs opacity-70">{confirm.list.map((o) => `#${o.order_no} ${o.shipping?.shop_name ?? ''}`).join('、')}</div>
+          <div className="flex gap-2">
+            <button type="button" onClick={() => setConfirm(null)} className="rounded-full px-4 py-1.5 text-xs ring-1 ring-white/40">やめる</button>
+            <button type="button" onClick={() => run(confirm)} disabled={busy} className="rounded-full bg-white px-4 py-1.5 text-xs font-medium text-ink disabled:opacity-50">{busy ? '…' : NOTIFY_STATUSES.includes(confirm.to) ? '確定して通知を送る' : '確定する'}</button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center gap-2">
+          <span>{orders.length}件を選択中</span>
+          {groups.map((g) => (
+            <button key={g.to} type="button" onClick={() => setConfirm(g)} className="rounded-full bg-white px-3 py-1.5 text-xs font-medium text-ink">
+              {t.orderStatus[g.from]} {g.list.length}件 → {t.orderStatus[g.to]}にする
+            </button>
+          ))}
+          <button type="button" onClick={onClear} className="ml-auto text-xs underline opacity-70">選択を解除</button>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -342,6 +456,8 @@ export default function AdminPanel({ t, beans, initialTab = 'orders', onClose, o
   const [orders, setOrders] = useState([]);
   const [customers, setCustomers] = useState([]);
   const [statusFilter, setStatusFilter] = useState('active');
+  const [checked, setChecked] = useState(new Set());
+  const [importOpen, setImportOpen] = useState(false);
   const [selected, setSelected] = useState(null);
   const [error, setError] = useState('');
   const [requests, setRequests] = useState([]);
@@ -373,11 +489,16 @@ export default function AdminPanel({ t, beans, initialTab = 'orders', onClose, o
   };
 
   const byId = useMemo(() => Object.fromEntries(customers.map((c) => [c.id, c])), [customers]);
+  // 更新された注文を一覧に反映。まとめて操作の選択は、もう対象にならない注文から外す
+  const mergeOrders = (updated) => {
+    setOrders((list) => list.map((x) => updated.find((u) => u.id === x.id) ?? x));
+    setChecked((c) => { const n = new Set(c); updated.forEach((u) => { if (!['received', 'confirmed'].includes(u.status)) n.delete(u.id); }); return n; });
+  };
   const pending = customers.filter((c) => c.status === 'pending').length + requests.length;
   const newOrders = orders.filter((o) => o.status === 'received').length;
   useEffect(() => onPendingCount?.(pending + newOrders), [pending, newOrders, onPendingCount]);
 
-  const shownOrders = orders.filter((o) => (statusFilter === 'active' ? ['received', 'confirmed'].includes(o.status) : statusFilter === 'all' || o.status === statusFilter));
+  const shownOrders = orders.filter((o) => (statusFilter === 'active' ? ['received', 'confirmed', 'preparing'].includes(o.status) : statusFilter === 'all' || o.status === statusFilter));
   const sortedCustomers = [...customers].sort((a, b) => (a.status === 'pending' ? -1 : 0) - (b.status === 'pending' ? -1 : 0));
 
   return (
@@ -417,10 +538,30 @@ export default function AdminPanel({ t, beans, initialTab = 'orders', onClose, o
                   <button key={k} type="button" onClick={() => setStatusFilter(k)} className={`rounded-full px-3 py-1 ring-1 ${statusFilter === k ? 'bg-ink text-white ring-ink' : 'ring-cream-line'}`}>{label}</button>
                 ))}
               </div>
+              {importOpen ? (
+                <ShippingImport orders={orders} seller={seller} demo={Boolean(window.WS_PREVIEW)} onChange={mergeOrders} onClose={() => setImportOpen(false)} />
+              ) : (
+                <button type="button" onClick={() => setImportOpen(true)} className="mb-3 flex w-full items-center justify-between rounded-2xl bg-sea-pale/70 px-4 py-3 text-left text-sm text-sea-deep ring-1 ring-sea/30 hover:ring-sea">
+                  <span><b className="font-medium">配送情報の一括登録</b><span className="ml-2 text-xs">B2クラウドの発行済みCSVで、まとめて発送済みにする</span></span>
+                  <span className="text-xs">発送準備中 {orders.filter((o) => o.status === 'preparing').length}件 →</span>
+                </button>
+              )}
+              {checked.size > 0 && (
+                <BulkBar orders={orders.filter((o) => checked.has(o.id))} seller={seller} t={t} onChange={mergeOrders} onClear={() => setChecked(new Set())} />
+              )}
               {shownOrders.length === 0 ? <p className="py-10 text-center text-sm text-ink-mute">該当する注文はありません</p> : (
                 <ul className="space-y-2">
                   {shownOrders.map((o) => (
-                    <OrderCard key={o.id} order={o} customer={byId[o.customer_id]} seller={seller} t={t} onChange={(u) => setOrders((list) => list.map((x) => (x.id === u.id ? u : x)))} />
+                    <OrderCard
+                      key={o.id}
+                      order={o}
+                      customer={byId[o.customer_id]}
+                      seller={seller}
+                      t={t}
+                      checked={checked.has(o.id)}
+                      onCheck={(id) => setChecked((c) => { const n = new Set(c); if (n.has(id)) n.delete(id); else n.add(id); return n; })}
+                      onChange={(u) => mergeOrders([u])}
+                    />
                   ))}
                 </ul>
               )}

@@ -142,8 +142,9 @@ const dict = {
       dueDate: 'お支払期限',
       viewInvoice: '請求書を見る・印刷',
       deliveryNote: '納品書を見る・印刷',
+      tracking: '伝票番号（ヤマト運輸・タップで配達状況）',
     },
-    orderStatus: { received: '受付', confirmed: '確認済み', shipped: '発送済み', cancelled: 'キャンセル' },
+    orderStatus: { received: '受付', confirmed: '確認済み', preparing: '発送準備中', shipped: '発送済み', cancelled: 'キャンセル' },
     order: {
       shipTo: 'お届け先',
       changeInAccount: '変更はマイページの「登録情報」から',
@@ -354,8 +355,9 @@ const dict = {
       dueDate: 'Due',
       viewInvoice: 'View / print invoice',
       deliveryNote: 'View / print delivery note',
+      tracking: 'Tracking (Yamato)',
     },
-    orderStatus: { received: 'Received', confirmed: 'Confirmed', shipped: 'Shipped', cancelled: 'Cancelled' },
+    orderStatus: { received: 'Received', confirmed: 'Confirmed', preparing: 'Preparing', shipped: 'Shipped', cancelled: 'Cancelled' },
     order: {
       shipTo: 'Ship to',
       changeInAccount: 'Change it in My account → Details',
