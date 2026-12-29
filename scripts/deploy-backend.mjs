@@ -14,6 +14,13 @@ const FN = 'ws-mail';
 const FN_DIR = `supabase/functions/${FN}`;
 const token = process.env.SUPABASE_ACCESS_TOKEN;
 
+// 失敗の理由を GitHub の画面の目立つところ（注釈）に出す
+process.on('uncaughtException', (e) => {
+  const msg = [e.message, e.stdout, e.stderr].filter(Boolean).join('\n').slice(-3000);
+  console.log(`::error::${msg.replace(/%/g, '%25').replace(/\r/g, '').replace(/\n/g, '%0A')}`);
+  process.exit(1);
+});
+
 const sha = (s) => createHash('sha256').update(s).digest('hex');
 const lit = (s) => `'${s.replace(/'/g, "''")}'`;
 
@@ -66,7 +73,7 @@ if (applied.get(fnKey) === fnHash) {
   console.log('メールのプログラムは変更なし');
 } else {
   if (!process.env.SKIP_FUNCTION_DEPLOY) {
-    execFileSync('npx', ['--yes', CLI, 'functions', 'deploy', FN, '--project-ref', REF, '--no-verify-jwt', '--use-api'], { stdio: 'inherit' });
+    execFileSync('npx', ['--yes', CLI, 'functions', 'deploy', FN, '--project-ref', REF, '--no-verify-jwt', '--use-api'], { encoding: 'utf8', stdio: 'pipe' });
   }
   await query(`insert into ws_auto_migrations (name, hash) values (${lit(fnKey)}, ${lit(fnHash)}) on conflict (name) do update set hash = excluded.hash, applied_at = now()`);
   console.log('メールのプログラムを反映しました');
